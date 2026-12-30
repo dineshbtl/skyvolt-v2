@@ -32,7 +32,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/hooks/use-toast"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
 import {
+  DEFAULT_NON_SERIAL_COLUMNS,
   MAPPING_TEMPLATE_HEADERS,
+  isSerializedMaterialName,
   parseMaterialMappingRows,
   type ParsedMappingRow,
 } from "@/lib/hierarchy/material-mapping-parser"
@@ -158,7 +160,20 @@ export default function ExcelMaterialMappingPage() {
     try {
       const XLSX = await import("xlsx")
       const wb = XLSX.utils.book_new()
-      const dataRows: unknown[][] = [MAPPING_TEMPLATE_HEADERS]
+      const knownNonSerialLower = new Set(
+        DEFAULT_NON_SERIAL_COLUMNS.map((c) => c.materialName.trim().toLowerCase()),
+      )
+      const extraHeaders: string[] = []
+      for (const b of balances) {
+        const cleanName = b.materialName.trim()
+        if (!cleanName || isSerializedMaterialName(cleanName)) continue
+        if (knownNonSerialLower.has(cleanName.toLowerCase())) continue
+        knownNonSerialLower.add(cleanName.toLowerCase())
+        extraHeaders.push(`${cleanName} (${b.unit || "Nos"})`)
+      }
+      const templateHeaders = [...MAPPING_TEMPLATE_HEADERS, ...extraHeaders]
+
+      const dataRows: unknown[][] = [templateHeaders]
 
       const shouldMerge = includeSectionSites && autoMergeSerials && hasAnySerialStock
 
@@ -211,7 +226,7 @@ export default function ExcelMaterialMappingPage() {
       }
 
       const ws = XLSX.utils.aoa_to_sheet(dataRows)
-      ws["!cols"] = MAPPING_TEMPLATE_HEADERS.map((h) => ({ wch: Math.max(h.length + 4, 16) }))
+      ws["!cols"] = templateHeaders.map((h) => ({ wch: Math.max(h.length + 4, 16) }))
       XLSX.utils.book_append_sheet(wb, ws, "Material Mapping")
 
       // Sheet 2: Available received serial numbers in this section for easy copy-paste

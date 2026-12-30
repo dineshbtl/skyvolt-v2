@@ -32,20 +32,25 @@ export type ParsedMappingRow = {
   errors: string[]
 }
 
-const DEFAULT_NON_SERIAL_COLUMNS: Array<{ header: string; materialName: string; unit: string }> = [
-  { header: "Bolts Set Qty", materialName: "Bolts Set", unit: "Set" },
-  { header: "ACDB & DCDB Box Qty", materialName: "ACDB BOX& DCDB BOX", unit: "Nos" },
-  { header: "DC Cable Black (Mtr)", materialName: "4.0 Sqmm DC Cable BLACK", unit: "Mtr" },
-  { header: "DC Cable Red & Black (Mtr)", materialName: "4.0 SQMM DC CABLE RED & BLACK", unit: "Mtr" },
-  { header: "AC Cable Red (Mtr)", materialName: "AC CABLE RED", unit: "Mtr" },
-  { header: "AC Cable Red & Black (Mtr)", materialName: "AC CABLE RED &BLACK", unit: "Mtr" },
-  { header: "Earthing Wire Green (Mtr)", materialName: "16SQMM GREEN WIRE", unit: "Mtr" },
-  { header: "Earthing Kit Qty", materialName: "EARTHING KIT", unit: "Set" },
-  { header: "MC4 Connectors Qty", materialName: "MC4 CONNECTERS PACK", unit: "Pack" },
-  { header: "PVC Channel Qty", materialName: "45*45 PVC CHANNEL", unit: "Nos" },
-  { header: "PVC Pipe Qty", materialName: "PVC PIPE", unit: "Nos" },
-  { header: "Flexible Pipe Qty", materialName: "1' FLEXIBLE PIPE", unit: "Nos" },
-  { header: "Conduit Kit Qty", materialName: "CONDUIT KIT", unit: "Set" },
+export const DEFAULT_NON_SERIAL_COLUMNS: Array<{
+  header: string
+  materialName: string
+  unit: string
+  legacyHeaders?: string[]
+}> = [
+  { header: "Bolts Set (Nos)", materialName: "Bolts Set", unit: "Nos", legacyHeaders: ["Bolts Set Qty"] },
+  { header: "ACDB BOX& DCDB BOX (Nos)", materialName: "ACDB BOX& DCDB BOX", unit: "Nos", legacyHeaders: ["ACDB & DCDB Box Qty"] },
+  { header: "4.0 Sqmm DC Cable BLACK (Mtr)", materialName: "4.0 Sqmm DC Cable BLACK", unit: "Mtr", legacyHeaders: ["DC Cable Black (Mtr)"] },
+  { header: "4.0 SQMM DC CABLE RED & BLACK (Mtr)", materialName: "4.0 SQMM DC CABLE RED & BLACK", unit: "Mtr", legacyHeaders: ["DC Cable Red & Black (Mtr)"] },
+  { header: "AC CABLE RED (Mtr)", materialName: "AC CABLE RED", unit: "Mtr", legacyHeaders: ["AC Cable Red (Mtr)"] },
+  { header: "AC CABLE RED &BLACK (Mtr)", materialName: "AC CABLE RED &BLACK", unit: "Mtr", legacyHeaders: ["AC Cable Red & Black (Mtr)"] },
+  { header: "16SQMM GREEN WIRE (Mtr)", materialName: "16SQMM GREEN WIRE", unit: "Mtr", legacyHeaders: ["Earthing Wire Green (Mtr)"] },
+  { header: "EARTHING KIT (Nos)", materialName: "EARTHING KIT", unit: "Nos", legacyHeaders: ["Earthing Kit Qty"] },
+  { header: "MC4 CONNECTERS PACK (Nos)", materialName: "MC4 CONNECTERS PACK", unit: "Nos", legacyHeaders: ["MC4 Connectors Qty"] },
+  { header: "45*45 PVC CHANNEL (Nos)", materialName: "45*45 PVC CHANNEL", unit: "Nos", legacyHeaders: ["PVC Channel Qty"] },
+  { header: "PVC PIPE (Nos)", materialName: "PVC PIPE", unit: "Nos", legacyHeaders: ["PVC Pipe Qty"] },
+  { header: "1' FLEXIBLE PIPE (Nos)", materialName: "1' FLEXIBLE PIPE", unit: "Nos", legacyHeaders: ["Flexible Pipe Qty"] },
+  { header: "CONDUIT KIT (Nos)", materialName: "CONDUIT KIT", unit: "Nos", legacyHeaders: ["Conduit Kit Qty"] },
 ]
 
 export const MAPPING_TEMPLATE_HEADERS = [
@@ -161,11 +166,14 @@ export function parseMaterialMappingRows(grid: unknown[][]): {
     ...panelColIndices,
   ].filter((i) => i >= 0))
 
-  // Map non-serialized quantity columns (known template aliases + any extra `<material> qty` column)
+  // Map non-serialized quantity columns (exact material_master headers, legacy aliases, or any extra `<material> qty/(unit)` column)
   const knownNonSerialByNorm = new Map<string, { materialName: string; unit: string }>()
   for (const col of DEFAULT_NON_SERIAL_COLUMNS) {
     knownNonSerialByNorm.set(normHeader(col.header), { materialName: col.materialName, unit: col.unit })
     knownNonSerialByNorm.set(normHeader(col.materialName), { materialName: col.materialName, unit: col.unit })
+    for (const legacy of col.legacyHeaders ?? []) {
+      knownNonSerialByNorm.set(normHeader(legacy), { materialName: col.materialName, unit: col.unit })
+    }
   }
 
   const nonSerialCols: Array<{ index: number; materialName: string; unit: string }> = []

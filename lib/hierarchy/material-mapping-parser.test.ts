@@ -35,8 +35,26 @@ describe('material-mapping-parser', () => {
     expect(rows[0].inverterSerial).toBe('INV-101')
     expect(rows[0].structureSerial).toBe('STR-201')
     expect(rows[0].otherItems).toEqual([
-      { materialName: 'Bolts Set', qty: 1, unit: 'Set', serialNos: [], requiresSerial: false },
+      { materialName: 'Bolts Set', qty: 1, unit: 'Nos', serialNos: [], requiresSerial: false },
       { materialName: '4.0 Sqmm DC Cable BLACK', qty: 10, unit: 'Mtr', serialNos: [], requiresSerial: false },
+    ])
+  })
+
+  it('uses exact material_master headers and still accepts legacy friendly headers', () => {
+    expect(MAPPING_TEMPLATE_HEADERS).toContain('45*45 PVC CHANNEL (Nos)')
+    expect(MAPPING_TEMPLATE_HEADERS).toContain('ACDB BOX& DCDB BOX (Nos)')
+    expect(MAPPING_TEMPLATE_HEADERS).toContain("1' FLEXIBLE PIPE (Nos)")
+
+    const legacyGrid = [
+      ['Service No', 'Panel 1 Serial', 'Inverter Serial', 'Structure Serial', 'PVC Channel Qty', 'Flexible Pipe Qty'],
+      ['353310009', 'PNL-1', 'INV-9', 'STR-9', '2', '3'],
+    ]
+    const { rows } = parseMaterialMappingRows(legacyGrid)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].errors).toEqual([])
+    expect(rows[0].otherItems).toEqual([
+      { materialName: '45*45 PVC CHANNEL', qty: 2, unit: 'Nos', serialNos: [], requiresSerial: false },
+      { materialName: "1' FLEXIBLE PIPE", qty: 3, unit: 'Nos', serialNos: [], requiresSerial: false },
     ])
   })
 
