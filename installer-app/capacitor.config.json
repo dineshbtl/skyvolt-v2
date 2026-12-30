@@ -1,0 +1,9 @@
+{
+  "appId": "com.skyvolt.installer",
+  "appName": "Skyvolt Fast Installer",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

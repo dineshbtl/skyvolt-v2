@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Skyvolt Fast Installer</string>
+    <string name="title_activity_main">Skyvolt Fast Installer</string>
+    <string name="package_name">com.skyvolt.installer</string>
+    <string name="custom_url_scheme">com.skyvolt.installer</string>
+</resources>

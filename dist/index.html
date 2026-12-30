@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Skyvolt Fast Installer</title>
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (let registration of registrations) {
+            registration.unregister();
+          }
+        });
+      }
+    </script>
+    <script type="module" crossorigin src="/mini/assets/index-Ds9eeNH2.js"></script>
+    <link rel="stylesheet" crossorigin href="/mini/assets/index-Da-Ba9F_.css">
+  <link rel="manifest" href="/mini/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/mini/registerSW.js"></script></head>
+  <body class="bg-slate-100 text-slate-900 min-h-screen antialiased">
+    <div id="root"></div>
+  </body>
+</html>

@@ -1,0 +1,74 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+
+# Production
+/build
+
+# Environment (keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Misc
+.DS_Store
+*.pem
+__MACOSX/
+.cursor/
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# IDE
+.vscode/
+
+# Large/data files
+*.zip
+*.xlsx
+pasted-text*.txt
+
+# Supabase upstream repo at project root (cloned, not part of this frontend)
+/supabase/
+
+# Local database backups (large; may contain sensitive data)
+/backups/
+
+# Scratch uploads
+tmp_*.jpg
+
+# Consumer list CSVs (PII — keep local only)
+list_latest.csv
+scripts/data/*.csv
+
+# PWA generated files
+public/sw.js
+public/sw.js.map
+public/workbox-*.js
+public/workbox-*.js.map
+
+# All Next.js build/cache folders
+.next/
+.next*
+**/.next*
+# Next.js build/cache
+.next/
+.next-*/
+.next.*
+**/.next/
+**/.next-*/
+**/.next.*

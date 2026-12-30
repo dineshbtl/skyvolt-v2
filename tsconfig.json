@@ -1,0 +1,69 @@
+{
+  "compilerOptions": {
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "target": "ES6",
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "components/**/*.ts",
+    "components/**/*.tsx",
+    "lib/**/*.ts",
+    "lib/**/*.tsx",
+    "hooks/**/*.ts",
+    "hooks/**/*.tsx",
+    "contexts/**/*.ts",
+    "contexts/**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-deploy/types/**/*.ts",
+    ".next-deploy/dev/types/**/*.ts",
+    ".next-build-seer/types/**/*.ts",
+    ".next-build-seer/dev/types/**/*.ts",
+    ".next-deploy-live/types/**/*.ts",
+    ".next-deploy-live/dev/types/**/*.ts",
+    ".next-deploy-live-new/types/**/*.ts",
+    ".next-deploy-live-new/dev/types/**/*.ts",
+    ".next-build-installer-fix/types/**/*.ts",
+    ".next-build-installer-fix/dev/types/**/*.ts",
+    ".next-offline-fix/types/**/*.ts",
+    ".next-offline-fix/dev/types/**/*.ts",
+    ".next-temp/types/**/*.ts",
+    ".next-temp/dev/types/**/*.ts",
+    ".next-dev-6002/types/**/*.ts",
+    ".next-dev-6002/dev/types/**/*.ts",
+    ".next_prod/types/**/*.ts",
+    ".next_prod/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".next/types/validator.ts",
+    ".next/dev/types/validator.ts"
+  ]
+}
