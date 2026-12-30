@@ -1000,11 +1000,11 @@ export default function SurveyDetailPage() {
                   </p>
                 </div>
 
-                {canManageInstallationFlow && (
+                {canManageInstallationFlow && role !== "supervisor" && (
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-muted-foreground">
                       Assign installer{" "}
-                      <span className="text-xs font-normal">(Supervisor, engineer, or manager)</span>
+                      <span className="text-xs font-normal">(Engineer or manager)</span>
                     </p>
                     <Select value={installerId} onValueChange={handleAssignInstaller}>
                       <SelectTrigger className="w-full">

@@ -37,6 +37,7 @@ type UserOption = {
 export default function LocationAssignmentsPage() {
   const { role } = useRole()
   const isVillageSupervisor = role === "village_supervisor"
+  const isSectionSupervisor = role === "supervisor"
 
   const [targetType, setTargetType] = useState<"village_supervisor" | "installer">(
     isVillageSupervisor ? "installer" : "village_supervisor",
@@ -53,7 +54,8 @@ export default function LocationAssignmentsPage() {
 
   useEffect(() => {
     if (isVillageSupervisor) setTargetType("installer")
-  }, [isVillageSupervisor])
+    else if (isSectionSupervisor) setTargetType("village_supervisor")
+  }, [isVillageSupervisor, isSectionSupervisor])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -171,12 +173,18 @@ export default function LocationAssignmentsPage() {
             </Link>
           </Button>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
-            {isVillageSupervisor ? "Assign Locations → Installers" : "Assign Locations"}
+            {isVillageSupervisor
+              ? "Assign Locations → Installers"
+              : isSectionSupervisor
+                ? "Assign Locations → Coordinators"
+                : "Assign Locations"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {isVillageSupervisor
               ? "Select locations assigned to you and allocate them to installers under you."
-              : "Section Supervisors assign locations to Village Supervisors; Village Supervisors assign them to Installers."}
+              : isSectionSupervisor
+                ? "Select locations in your section and assign them to Block / Village Supervisors (Coordinators)."
+                : "Section Supervisors assign locations to Village Supervisors; Village Supervisors assign them to Installers."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -210,7 +218,7 @@ export default function LocationAssignmentsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
-          {!isVillageSupervisor ? (
+          {!isVillageSupervisor && !isSectionSupervisor ? (
             <Select
               value={targetType}
               onValueChange={(v) => {

@@ -36,6 +36,13 @@ export async function POST(request: Request) {
       )
     }
 
+    if (actor.role === "supervisor" && body.targetType !== "village_supervisor") {
+      return NextResponse.json(
+        { error: "Forbidden: section supervisors can only assign locations to coordinators (village supervisors)." },
+        { status: 403 },
+      )
+    }
+
     let targetName: string | null = null
     if (body.targetUserId) {
       const { data: targetProfile, error: profErr } = await q(supabase)

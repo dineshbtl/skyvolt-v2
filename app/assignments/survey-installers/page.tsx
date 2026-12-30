@@ -106,7 +106,9 @@ function SurveyInstallerAssignmentsPageInner() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [bulkInstaller, setBulkInstaller] = useState(INSTALLER_NONE)
   const [bulkSaving, setBulkSaving] = useState(false)
-  const canAssign = hasPermissionFromMap(role, "assign_staff", permissionMap)
+  const canAssign =
+    role !== "supervisor" &&
+    hasPermissionFromMap(role, "assign_staff", permissionMap)
   const activeKpiFilter = installationFiltersToKpiFilter(installerFilter, installationStatusFilter)
 
   const onKpiFilterClick = (filter: AssignmentKpiFilter) => {

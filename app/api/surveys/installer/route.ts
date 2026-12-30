@@ -18,7 +18,7 @@ function getErrorStatus(error: unknown): number {
 export async function POST(request: Request) {
   try {
     const actor = await assertModuleAction(request, "surveys", "edit")
-    if (!["admin", "manager", "engineer", "supervisor"].includes(actor.role)) {
+    if (!["admin", "manager", "engineer"].includes(actor.role)) {
       throw new Error("Forbidden: role cannot assign installer")
     }
     const body = (await request.json()) as { surveyId?: string; installerId?: string | null }
