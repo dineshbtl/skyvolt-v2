@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, RefreshCw, CheckSquare, ChevronDown, UserPlus, X } from "lucide-react"
+import { Loader2, ArrowLeft, RefreshCw, CheckSquare, ChevronDown, UserPlus, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -46,11 +46,13 @@ export default function LocationAssignmentsPage() {
   const [users, setUsers] = useState<UserOption[]>([])
   const [search, setSearch] = useState("")
   const [selectedVillages, setSelectedVillages] = useState<string[]>([])
+  const [assignmentFilter, setAssignmentFilter] = useState<"all" | "assigned" | "unassigned">("all")
   const [villageMenuOpen, setVillageMenuOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [targetUserId, setTargetUserId] = useState("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [inlineBusyId, setInlineBusyId] = useState<string | null>(null)
 
   useEffect(() => {
     if (isVillageSupervisor) setTargetType("installer")
@@ -100,11 +102,29 @@ export default function LocationAssignmentsPage() {
       .map(([name, count]) => ({ name, count }))
   }, [locations])
 
-  const filtered = useMemo(() => {
+  const villageFiltered = useMemo(() => {
     if (selectedVillages.length === 0) return locations
     const set = new Set(selectedVillages)
     return locations.filter((l) => l.villageName && set.has(l.villageName))
   }, [locations, selectedVillages])
+
+  const assignedCount = useMemo(
+    () =>
+      villageFiltered.filter((l) =>
+        targetType === "installer" ? Boolean(l.installer) : Boolean(l.villageSupervisor),
+      ).length,
+    [villageFiltered, targetType],
+  )
+  const unassignedCount = villageFiltered.length - assignedCount
+
+  const filtered = useMemo(() => {
+    if (assignmentFilter === "all") return villageFiltered
+    return villageFiltered.filter((l) => {
+      const hasAssignee =
+        targetType === "installer" ? Boolean(l.installer) : Boolean(l.villageSupervisor)
+      return assignmentFilter === "assigned" ? hasAssignee : !hasAssignee
+    })
+  }, [assignmentFilter, targetType, villageFiltered])
 
   const toggleVillage = (name: string, checked: boolean) => {
     setSelectedVillages((prev) =>
@@ -127,6 +147,44 @@ export default function LocationAssignmentsPage() {
 
   const toggleOne = (id: string, checked: boolean) => {
     setSelectedIds((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)))
+  }
+
+  const handleInlineAssign = async (
+    locationId: string,
+    columnType: "village_supervisor" | "installer",
+    nextUserId: string,
+  ) => {
+    setInlineBusyId(locationId)
+    try {
+      const headers = await buildAuthHeaders(true)
+      const res = await fetch("/api/assignments/locations", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locationIds: [locationId],
+          targetType: columnType,
+          targetUserId: nextUserId === "__unassign" ? null : nextUserId,
+        }),
+      })
+      const json = (await res.json()) as { error?: string }
+      if (!res.ok) throw new Error(json.error || "Reallocation failed")
+      toast({
+        title: nextUserId === "__unassign" ? "Unassigned" : "Reallocated",
+        description:
+          nextUserId === "__unassign"
+            ? `${columnType === "installer" ? "Installer" : "Coordinator"} removed from this site.`
+            : `${columnType === "installer" ? "Installer" : "Coordinator"} updated for this site.`,
+      })
+      await loadData()
+    } catch (e) {
+      toast({
+        title: "Update failed",
+        description: e instanceof Error ? e.message : "Could not update assignment.",
+        variant: "destructive",
+      })
+    } finally {
+      setInlineBusyId(null)
+    }
   }
 
   const handleBulkAssign = async () => {
@@ -330,6 +388,38 @@ export default function LocationAssignmentsPage() {
               </PopoverContent>
             </Popover>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "all", label: "All", count: villageFiltered.length },
+                { id: "assigned", label: "Assigned", count: assignedCount },
+                { id: "unassigned", label: "Unassigned", count: unassignedCount },
+              ] as const
+            ).map((tab) => {
+              const active = assignmentFilter === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAssignmentFilter(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-transparent bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                  <span
+                    className={`rounded-full px-1.5 py-px text-[11px] tabular-nums ${
+                      active ? "bg-white/20 text-inherit" : "bg-muted text-foreground/80"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
           {selectedVillages.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
               {selectedVillages.map((v) => (
@@ -403,14 +493,64 @@ export default function LocationAssignmentsPage() {
                       {[loc.mandal, loc.villageName].filter(Boolean).join(" / ") || "—"}
                     </TableCell>
                     <TableCell>
-                      {loc.villageSupervisor ? (
+                      {targetType === "village_supervisor" && !isVillageSupervisor ? (
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            value={loc.villageSupervisor?.id ?? "__unassign"}
+                            disabled={inlineBusyId === loc.id}
+                            onValueChange={(v) =>
+                              void handleInlineAssign(loc.id, "village_supervisor", v)
+                            }
+                          >
+                            <SelectTrigger className="h-8 w-[180px] text-xs">
+                              <SelectValue placeholder="Unassigned" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__unassign">— Unassigned —</SelectItem>
+                              {users.map((u) => (
+                                <SelectItem key={u.id} value={u.id}>
+                                  {u.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {inlineBusyId === loc.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                          ) : null}
+                        </div>
+                      ) : loc.villageSupervisor ? (
                         <Badge variant="secondary">{loc.villageSupervisor.name}</Badge>
                       ) : (
                         <span className="text-xs text-amber-600">Unassigned</span>
                       )}
                     </TableCell>
                     <TableCell>
-                      {loc.installer ? (
+                      {targetType === "installer" && !isSectionSupervisor ? (
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            value={loc.installer?.id ?? "__unassign"}
+                            disabled={inlineBusyId === loc.id}
+                            onValueChange={(v) =>
+                              void handleInlineAssign(loc.id, "installer", v)
+                            }
+                          >
+                            <SelectTrigger className="h-8 w-[180px] text-xs">
+                              <SelectValue placeholder="Unassigned" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__unassign">— Unassigned —</SelectItem>
+                              {users.map((u) => (
+                                <SelectItem key={u.id} value={u.id}>
+                                  {u.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {inlineBusyId === loc.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                          ) : null}
+                        </div>
+                      ) : loc.installer ? (
                         <Badge variant="outline">{loc.installer.name}</Badge>
                       ) : (
                         <span className="text-xs text-amber-600">Unassigned</span>
