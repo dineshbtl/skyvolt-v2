@@ -35,22 +35,31 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all")
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const { data: allUsers = [], loading, error, refetch } = useUsers()
-  const { resolvePermissionsForRole } = useRole()
+  const { role: actorRole, resolvePermissionsForRole } = useRole()
+  const isSupervisor = actorRole === "supervisor"
+  const isVillageSupervisor = actorRole === "village_supervisor"
+  const isFullUserAdmin = actorRole === "admin" || actorRole === "manager"
+  const scopedRoleFilter: Role | null = isSupervisor
+    ? "village_supervisor"
+    : isVillageSupervisor
+      ? "installer"
+      : null
 
   const users = useMemo(() => {
     const q = search.trim().toLowerCase()
     return allUsers.filter((u) => {
+      if (scopedRoleFilter && u.role !== scopedRoleFilter) return false
       const matchesQ =
         q.length === 0 ||
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.id.toLowerCase().includes(q)
-      const matchesRole = roleFilter === "all" || u.role === roleFilter
+      const matchesRole = scopedRoleFilter ? true : roleFilter === "all" || u.role === roleFilter
       const effectiveStatus = u.status ?? "active"
       const matchesStatus = statusFilter === "all" || effectiveStatus === statusFilter
       return matchesQ && matchesRole && matchesStatus
     })
-  }, [allUsers, search, roleFilter, statusFilter])
+  }, [allUsers, search, roleFilter, statusFilter, scopedRoleFilter])
 
   const onRoleChange = async (userId: string, role: Role) => {
     try {
@@ -94,15 +103,38 @@ export default function UsersPage() {
     <ListPageShell>
       <div className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Users</h1>
-          <p className="mt-1 text-muted-foreground">Create users, assign roles, and review role permissions.</p>
+          <h1 className="text-3xl font-bold text-foreground">
+            {isSupervisor ? "Coordinators" : isVillageSupervisor ? "Installers" : "Users"}
+          </h1>
+          <p className="mt-1 text-muted-foreground">
+            {isSupervisor
+              ? "Create Block / Village Supervisors (Coordinators), then assign village blocks or locations to them."
+              : isVillageSupervisor
+                ? "Create Installers, then assign locations in your block to them."
+                : "Create users, assign roles, and review role permissions."}
+          </p>
         </div>
-        <Link href="/users/new">
-          <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-            <Plus className="mr-2 h-4 w-4" />
-            Create User
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {isSupervisor ? (
+            <Link href="/assignments/blocks">
+              <Button variant="outline" className="rounded-xl">
+                Assign Blocks
+              </Button>
+            </Link>
+          ) : isVillageSupervisor ? (
+            <Link href="/assignments/locations">
+              <Button variant="outline" className="rounded-xl">
+                Assign Locations
+              </Button>
+            </Link>
+          ) : null}
+          <Link href={isSupervisor ? "/users/new?next=/assignments/blocks" : isVillageSupervisor ? "/users/new?next=/assignments/locations" : "/users/new"}>
+            <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+              <Plus className="mr-2 h-4 w-4" />
+              {isSupervisor ? "Create Coordinator" : isVillageSupervisor ? "Create Installer" : "Create User"}
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <Card className="mb-6 bg-card border-border shadow-sm rounded-xl">
@@ -114,19 +146,21 @@ export default function UsersPage() {
               onChange={(e) => setSearch(e.target.value)}
               className="border-border bg-background rounded-lg"
             />
-            <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as Role | "all")}>
-              <SelectTrigger className="w-full border-border bg-background sm:w-[220px] rounded-lg">
-                <SelectValue placeholder="Filter by role" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All roles</SelectItem>
-                {ROLES_LIST.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {ROLE_LABEL[role]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!scopedRoleFilter ? (
+              <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as Role | "all")}>
+                <SelectTrigger className="w-full border-border bg-background sm:w-[220px] rounded-lg">
+                  <SelectValue placeholder="Filter by role" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All roles</SelectItem>
+                  {ROLES_LIST.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {ROLE_LABEL[role]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
             <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as UserStatus | "all")}>
               <SelectTrigger className="w-full border-border bg-background sm:w-[180px] rounded-lg">
                 <SelectValue placeholder="Status" />
@@ -143,7 +177,9 @@ export default function UsersPage() {
 
       <Card className="bg-card border-border shadow-sm rounded-xl">
         <CardHeader className="pb-3">
-          <CardTitle className="text-lg">All users ({users.length})</CardTitle>
+          <CardTitle className="text-lg">
+            {isSupervisor ? "Coordinators" : isVillageSupervisor ? "Installers" : "All users"} ({users.length})
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {loading && allUsers.length === 0 ? (
@@ -178,18 +214,24 @@ export default function UsersPage() {
                   </TableCell>
                   <TableCell className="min-w-[220px]">{u.email}</TableCell>
                   <TableCell className="min-w-[200px]">
-                    <Select value={u.role} onValueChange={(v) => onRoleChange(u.id, v as Role)}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ROLES_LIST.map((role) => (
-                          <SelectItem key={role} value={role}>
-                            {ROLE_LABEL[role]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {isFullUserAdmin ? (
+                      <Select value={u.role} onValueChange={(v) => onRoleChange(u.id, v as Role)}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ROLES_LIST.map((role) => (
+                            <SelectItem key={role} value={role}>
+                              {ROLE_LABEL[role]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-foreground">
+                        {roleLabel(u.role)}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="min-w-[100px]">
                     <span
@@ -236,24 +278,28 @@ export default function UsersPage() {
                           <Eye className="h-4 w-4" />
                         </Button>
                       </Link>
-                      <Link href={`/users/${u.id}/edit`}>
-                        <Button variant="ghost" size="sm" className="text-foreground hover:bg-accent">
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      </Link>
-                      <Link href={`/users/${u.id}/edit#password-section`}>
-                        <Button variant="ghost" size="sm" className="text-foreground hover:bg-accent" title="Change password">
-                          <KeyRound className="h-4 w-4" />
-                        </Button>
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onDeleteClick({ id: u.id, name: u.name })}
-                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {isFullUserAdmin ? (
+                        <>
+                          <Link href={`/users/${u.id}/edit`}>
+                            <Button variant="ghost" size="sm" className="text-foreground hover:bg-accent">
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          </Link>
+                          <Link href={`/users/${u.id}/edit#password-section`}>
+                            <Button variant="ghost" size="sm" className="text-foreground hover:bg-accent" title="Change password">
+                              <KeyRound className="h-4 w-4" />
+                            </Button>
+                          </Link>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onDeleteClick({ id: u.id, name: u.name })}
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>

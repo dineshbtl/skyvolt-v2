@@ -22,6 +22,65 @@ function getEnv() {
 
 const SUPABASE_REQUEST_TIMEOUT_MS = 15_000
 
+const AUTH_LOCK_KEY = '__skyvoltSupabaseAuthLocks'
+const BROWSER_CLIENT_KEY = '__skyvoltSupabaseBrowserClient'
+
+type GlobalWithSupabase = typeof globalThis & {
+  [AUTH_LOCK_KEY]?: Map<string, Promise<unknown>>
+  [BROWSER_CLIENT_KEY]?: ReturnType<typeof createBrowserClient<Database>>
+}
+
+/**
+ * In-process auth lock stored on globalThis (shared across Next.js Fast Refresh reloads).
+ * Avoids browser Navigator LockManager deadlocks / LockAcquireTimeoutError on
+ * `lock:sb-*-auth-token` during HMR or concurrent background syncs.
+ */
+async function inProcessAuthLock<R>(
+  name: string,
+  acquireTimeout: number,
+  fn: () => Promise<R>,
+): Promise<R> {
+  const g = globalThis as GlobalWithSupabase
+  const locks = (g[AUTH_LOCK_KEY] ??= new Map<string, Promise<unknown>>())
+  const previous = locks.get(name) ?? Promise.resolve()
+
+  const waitForPrevious = previous.then(
+    () => undefined,
+    () => undefined,
+  )
+
+  const run = (async (): Promise<R> => {
+    if (acquireTimeout > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          waitForPrevious,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error(`Timed out waiting for auth lock "${name}" after ${acquireTimeout}ms`))
+            }, acquireTimeout)
+          }),
+        ])
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    } else {
+      await waitForPrevious
+    }
+    return await fn()
+  })()
+
+  locks.set(
+    name,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  )
+
+  return await run
+}
+
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit) {
   const ctrl = new AbortController()
   const timeout = setTimeout(() => ctrl.abort(), SUPABASE_REQUEST_TIMEOUT_MS)
@@ -66,6 +125,9 @@ export function createSupabaseBrowserClient() {
     )
   }
   return createBrowserClient<Database>(url, key, {
+    auth: {
+      lock: inProcessAuthLock,
+    },
     global: {
       fetch: fetchWithTimeout,
     },
@@ -77,18 +139,17 @@ export function createSupabaseBrowserClient() {
   })
 }
 
-let browserClient: ReturnType<typeof createBrowserClient<Database>> | null = null
-
 export function getSupabaseBrowserClient() {
   if (typeof window === 'undefined') {
     throw new Error(
       'getSupabaseBrowserClient() must run in the browser only. On the server use createSupabaseServerClient().'
     )
   }
-  if (!browserClient) {
-    browserClient = createSupabaseBrowserClient()
+  const g = globalThis as GlobalWithSupabase
+  if (!g[BROWSER_CLIENT_KEY]) {
+    g[BROWSER_CLIENT_KEY] = createSupabaseBrowserClient()
   }
-  return browserClient
+  return g[BROWSER_CLIENT_KEY]
 }
 
 /** Returns client only when env is set; use for optional Supabase flows (e.g. data layer, auth fallback). */

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
   ArrowLeft,
@@ -77,8 +77,10 @@ export default function ExcelMaterialMappingPage() {
   const [parsedRows, setParsedRows] = useState<ParsedMappingRow[]>([])
   const [validatedRows, setValidatedRows] = useState<ValidatedRow[]>([])
   const [validating, setValidating] = useState(false)
+  const [validatingStage, setValidatingStage] = useState("")
   const [importing, setImporting] = useState(false)
   const [importResult, setImportResult] = useState<{ mappedSites: number; createdDeliveries: number } | null>(null)
+  const validationAbortRef = useRef<AbortController | null>(null)
 
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
   const [includeSectionSites, setIncludeSectionSites] = useState(true)
@@ -248,21 +250,34 @@ export default function ExcelMaterialMappingPage() {
     }
   }
 
+  const handleCancelValidation = () => {
+    validationAbortRef.current?.abort()
+    validationAbortRef.current = null
+    setValidating(false)
+    setValidatingStage("")
+  }
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ""
     if (!file || !sectionName) return
 
+    validationAbortRef.current?.abort()
+    const controller = new AbortController()
+    validationAbortRef.current = controller
+    const timeoutId = setTimeout(() => controller.abort("timeout"), 30_000)
+
     setImportResult(null)
     setFileName(file.name)
     setValidating(true)
+    setValidatingStage("Reading Excel file...")
     try {
       const XLSX = await import("xlsx")
       const buf = await file.arrayBuffer()
       const wb = XLSX.read(buf, { type: "array" })
       const sheet = wb.Sheets[wb.SheetNames[0]]
       if (!sheet) throw new Error("Excel file has no sheets.")
-      const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" })
+      const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", blankrows: false })
       const { rows } = parseMaterialMappingRows(grid)
 
       if (rows.length === 0) {
@@ -279,10 +294,15 @@ export default function ExcelMaterialMappingPage() {
       setParsedRows(rows)
 
       // Dry-run server validation against received inward stock & section sites
+      setValidatingStage("Checking session...")
       const headers = await buildAuthHeaders(true)
+      if (controller.signal.aborted) return
+
+      setValidatingStage("Validating serials against section inward stock...")
       const res = await fetch("/api/material-flow/excel-map", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           sectionName,
           dryRun: true,
@@ -305,6 +325,18 @@ export default function ExcelMaterialMappingPage() {
       if (!res.ok) throw new Error(json.error || "Validation failed")
       setValidatedRows(json.rows ?? [])
     } catch (err) {
+      if (controller.signal.aborted) {
+        if (controller.signal.reason === "timeout") {
+          toast({
+            title: "Validation timed out",
+            description: "The server took too long to respond. Please check your connection and try uploading again.",
+            variant: "destructive",
+          })
+        }
+        setParsedRows([])
+        setValidatedRows([])
+        return
+      }
       toast({
         title: "Could not read Excel",
         description: err instanceof Error ? err.message : "Invalid file format.",
@@ -313,7 +345,12 @@ export default function ExcelMaterialMappingPage() {
       setParsedRows([])
       setValidatedRows([])
     } finally {
-      setValidating(false)
+      clearTimeout(timeoutId)
+      if (validationAbortRef.current === controller) {
+        validationAbortRef.current = null
+        setValidating(false)
+        setValidatingStage("")
+      }
     }
   }
 
@@ -518,11 +555,26 @@ export default function ExcelMaterialMappingPage() {
             )}
             <span className="text-sm font-medium text-foreground">
               {validating
-                ? "Validating serials against section inward stock..."
+                ? (validatingStage || "Validating serials against section inward stock...")
                 : fileName
                   ? `Selected: ${fileName} (click to replace)`
                   : "Click to choose Excel (.xlsx, .xls) or CSV file"}
             </span>
+            {validating ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={(ev) => {
+                  ev.preventDefault()
+                  ev.stopPropagation()
+                  handleCancelValidation()
+                }}
+              >
+                Cancel
+              </Button>
+            ) : null}
             <input
               type="file"
               accept=".xlsx,.xls,.csv"

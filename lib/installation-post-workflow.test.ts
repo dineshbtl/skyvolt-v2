@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   extractPostInstallWorkflow,
+  getActiveStageReason,
   getEffectivePostInstallStage,
   getPostInstallStageMeta,
   mergePostInstallWorkflowIntoQualityCheck,
@@ -46,5 +47,40 @@ describe('installation-post-workflow', () => {
     expect(getPostInstallStageMeta('otp_pending').nextActionLabel).toBe('OTP Completed')
     expect(getPostInstallStageMeta('all_done').label).toBe('All Done')
     expect(getPostInstallStageMeta('all_done').nextActionLabel).toBeUndefined()
+  })
+
+  it('tracks pending reasons per stage and preserves history when advancing', () => {
+    const withDcrReason = mergePostInstallWorkflowIntoQualityCheck(
+      {},
+      {
+        stage: 'dcr_pending',
+        pendingReasons: {
+          dcr_pending: {
+            stage: 'dcr_pending',
+            reason: 'Waiting for customer document',
+            createdAt: '2026-12-30T09:00:00Z',
+            createdByName: 'Coordinator A',
+          },
+        },
+        reasonHistory: [
+          {
+            stage: 'dcr_pending',
+            reason: 'Waiting for customer document',
+            createdAt: '2026-12-30T09:00:00Z',
+            createdByName: 'Coordinator A',
+          },
+        ],
+      },
+    )
+    expect(getActiveStageReason(extractPostInstallWorkflow(withDcrReason), 'dcr_pending')?.reason).toBe(
+      'Waiting for customer document',
+    )
+    const afterDcr = mergePostInstallWorkflowIntoQualityCheck(withDcrReason, {
+      stage: 'portal_pending',
+      dcrNumber: 'DCR-100',
+      dcrCompletedAt: '2026-12-30T10:00:00Z',
+    })
+    expect(getActiveStageReason(extractPostInstallWorkflow(afterDcr), 'portal_pending')).toBeUndefined()
+    expect(extractPostInstallWorkflow(afterDcr)?.reasonHistory).toHaveLength(1)
   })
 })

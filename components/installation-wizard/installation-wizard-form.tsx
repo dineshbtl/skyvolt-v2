@@ -31,11 +31,18 @@ import { useInstallation, useInstallations, useInstallerPortfolioKpi, useProject
 import { useInstallationWorkflowMode } from "@/lib/data/project-settings"
 import { readCachedCurrentUserId } from "@/lib/client/workflow-offline"
 import { useRole } from "@/contexts/role-context"
-import { materialAllowsSerialOrBarcode, materialUsesLengthInsteadOfSerial } from "@/lib/installation-material-options"
+import {
+  materialAllowsSerialOrBarcode,
+  materialRequiresSerial,
+  materialUsesLengthInsteadOfSerial,
+  materialUsesPanelSerialSet,
+  materialUsesQuantity,
+} from "@/lib/installation-material-options"
 import {
   createMaterialLineId,
   solarPanelLineHasAllIdentifiers,
   validateMaterialsList,
+  validateRequiredMaterialPhotos,
 } from "@/lib/installation-material-validation"
 import {
   gpsFieldsForPayload,
@@ -690,6 +697,11 @@ export function InstallationWizardForm({ mode, installationId: routeInstallation
         toast({ title: "Materials step — fix before continuing", description: err, variant: "destructive" })
         return false
       }
+      const photoErr = validateRequiredMaterialPhotos(materials)
+      if (photoErr) {
+        toast({ title: "Required material photo missing", description: photoErr, variant: "destructive" })
+        return false
+      }
       return true
     }
     if (s === 6 && siteAccessible) {
@@ -697,17 +709,11 @@ export function InstallationWizardForm({ mode, installationId: routeInstallation
         toast({ title: "Add photos", description: "At least one installation photo is required.", variant: "destructive" })
         return false
       }
-      const panelLineIndex = materials.findIndex(
-        (m) =>
-          m.name === "Solar PV Module" &&
-          (m.panelPhotoFiles ?? []).filter((f) => !!f).length +
-          (m.panelPhotos ?? []).filter((p) => !!p?.url).length <
-          4
-      )
-      if (panelLineIndex !== -1) {
+      const photoErr = validateRequiredMaterialPhotos(materials)
+      if (photoErr) {
         toast({
-          title: "Solar panel photos",
-          description: "Upload all 4 panel photos on the Materials step before submitting.",
+          title: "Required material photo missing",
+          description: photoErr,
           variant: "destructive",
         })
         return false
@@ -791,15 +797,9 @@ export function InstallationWizardForm({ mode, installationId: routeInstallation
         setStep(6)
         return
       }
-      const panelLineIndex = materials.findIndex(
-        (m) =>
-          m.name === "Solar PV Module" &&
-          (m.panelPhotoFiles ?? []).filter((f) => !!f).length +
-          (m.panelPhotos ?? []).filter((p) => !!p?.url).length <
-          4
-      )
-      if (panelLineIndex !== -1) {
-        toast({ title: "Panel photos", description: "All 4 panel photos are required.", variant: "destructive" })
+      const photoErr = validateRequiredMaterialPhotos(materials)
+      if (photoErr) {
+        toast({ title: "Required material photo missing", description: photoErr, variant: "destructive" })
         setStep(2)
         return
       }
@@ -838,11 +838,14 @@ export function InstallationWizardForm({ mode, installationId: routeInstallation
     const input = buildCreateInput()
     const payloadMaterialsRaw = materials.filter((m) => {
       if (!m.name.trim()) return false
-      if (m.name === "Solar PV Module") {
+      if (materialUsesPanelSerialSet(m.name)) {
         return solarPanelLineHasAllIdentifiers(m)
       }
       if (materialUsesLengthInsteadOfSerial(m.name)) {
         return String(m.lengthMeters ?? "").trim().length > 0
+      }
+      if (materialUsesQuantity(m.name)) {
+        return Number(m.quantity ?? 0) >= 1
       }
       if (materialAllowsSerialOrBarcode(m.name)) {
         return m.serialNumber.trim().length > 0 || m.barcode.trim().length > 0
@@ -1476,16 +1479,17 @@ export function InstallationWizardForm({ mode, installationId: routeInstallation
                       !prev[0].photoFile
                     if (!isBlank) return prev
                     return assigned.map((item) => {
-                      const lower = item.materialName.trim().toLowerCase()
-                      const isPanel = lower.includes("module") || lower.includes("panel")
-                      const isCable = lower.includes("cable") || lower.includes("wire")
+                      const isPanel = materialUsesPanelSerialSet(item.materialName)
+                      const isCable = materialUsesLengthInsteadOfSerial(item.materialName)
+                      const isQty = materialUsesQuantity(item.materialName)
+                      const usesSerial = materialRequiresSerial(item.materialName)
                       return {
                         id: createMaterialLineId(),
                         name: isPanel ? "Solar PV Module" : item.materialName,
-                        serialNumber: isPanel ? "" : item.serialNos[0] ?? "",
-                        barcode: isPanel ? "" : item.serialNos[0] ?? "",
+                        serialNumber: !isPanel && usesSerial ? item.serialNos[0] ?? "" : "",
+                        barcode: !isPanel && usesSerial ? item.serialNos[0] ?? "" : "",
                         lengthMeters: isCable && item.qty > 0 ? String(item.qty) : "",
-                        quantity: !isPanel && !isCable && item.serialNos.length === 0 && item.qty > 0 ? item.qty : undefined,
+                        quantity: isQty ? (item.qty > 0 ? item.qty : 1) : undefined,
                         panelSerials: isPanel
                           ? [...item.serialNos, "", "", "", ""].slice(0, 4)
                           : ["", "", "", ""],

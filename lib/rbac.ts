@@ -183,6 +183,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "warehouse.edit",
     "installations.view",
     "installations.edit",
+    "users.view",
+    "users.create",
     'read_surveys',
     'assign_staff',
     'approve_surveys',

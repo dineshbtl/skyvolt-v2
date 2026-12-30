@@ -1,7 +1,17 @@
 "use client"
 
 import { useState } from "react"
-import { CheckCircle2, ClipboardCheck, Clock, Globe, KeyRound, Loader2 } from "lucide-react"
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
+  Clock,
+  Globe,
+  KeyRound,
+  Loader2,
+  MessageSquareWarning,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -14,6 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/hooks/use-toast"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
 import { fetchWithTimeout } from "@/lib/data/fetch-with-timeout"
@@ -21,15 +32,205 @@ import { offlineDB } from "@/lib/data/offline-db"
 import {
   dispatchAlertsRefresh,
   extractPostInstallWorkflow,
+  getActiveStageReason,
   getEffectivePostInstallStage,
   getPostInstallStageMeta,
+  isReasonableStage,
   type PostInstallStage,
   type PostInstallWorkflowAction,
+  type StageReasonStage,
 } from "@/lib/installation-post-workflow"
 import { formatSafeDateTime } from "@/lib/format-safe-date"
 import type { Installation } from "@/lib/store/installations"
 
 const ALLOWED_ROLES = new Set(["admin", "manager", "supervisor", "village_supervisor"])
+
+export const STAGE_REASON_PRESETS: Record<StageReasonStage, string[]> = {
+  dcr_pending: [
+    "Waiting for customer document",
+    "Name / service no mismatch",
+    "Site verification pending",
+    "Portal / technical issue",
+  ],
+  portal_pending: [
+    "Portal server down",
+    "Waiting for supervisor approval",
+    "Document upload pending",
+    "Network / connectivity issue",
+  ],
+  otp_pending: [
+    "Customer not answering call",
+    "Registered mobile unreachable",
+    "OTP expired — will retry",
+    "Customer requested later time",
+  ],
+}
+
+export function PendingReasonDialog({
+  open,
+  onOpenChange,
+  stage,
+  installationId,
+  customerName,
+  initialReason,
+  onSaved,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  stage: StageReasonStage
+  installationId: string
+  customerName: string
+  initialReason?: string
+  onSaved: (updated?: Installation) => void
+}) {
+  const [reasonText, setReasonText] = useState(initialReason ?? "")
+  const [saving, setSaving] = useState(false)
+  const stageMeta = getPostInstallStageMeta(stage)
+  const presets = STAGE_REASON_PRESETS[stage] ?? []
+
+  // Sync initial reason whenever dialog opens
+  const [lastKey, setLastKey] = useState("")
+  const currentKey = `${open}:${installationId}:${stage}:${initialReason ?? ""}`
+  if (open && currentKey !== lastKey) {
+    setLastKey(currentKey)
+    setReasonText(initialReason ?? "")
+  } else if (!open && lastKey) {
+    setLastKey("")
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = reasonText.trim()
+    if (!trimmed) {
+      toast({
+        title: "Enter pending reason",
+        description: "Please explain why this stage is still pending.",
+        variant: "destructive",
+      })
+      return
+    }
+    setSaving(true)
+    try {
+      const headers = await Promise.race([
+        buildAuthHeaders(true),
+        new Promise<Record<string, string>>((_, reject) =>
+          setTimeout(() => reject(new Error("Session check timed out. Please refresh and try again.")), 10_000),
+        ),
+      ])
+      const res = await fetchWithTimeout(
+        "/api/installations/post-workflow",
+        {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            installationId,
+            action: "add_reason",
+            stage,
+            reason: trimmed,
+          }),
+        },
+        20_000,
+      )
+      const json = (await res.json().catch(() => ({}))) as {
+        installation?: Installation
+        error?: string
+      }
+      if (!res.ok) {
+        throw new Error(json.error || "Could not save pending reason")
+      }
+      if (json.installation) {
+        try {
+          await offlineDB.putOne("installations", json.installation)
+        } catch {
+          // ignore cache errors
+        }
+      }
+      dispatchAlertsRefresh()
+      toast({
+        title: "Pending reason saved",
+        description: `Recorded reason for ${stageMeta.shortLabel} on ${customerName}.`,
+      })
+      onOpenChange(false)
+      onSaved(json.installation)
+    } catch (err) {
+      toast({
+        title: "Could not save reason",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <MessageSquareWarning className="h-5 w-5 text-amber-600" />
+            {stageMeta.shortLabel} — Add Excuse / Reason
+          </DialogTitle>
+          <DialogDescription>
+            Record why <strong>{stageMeta.shortLabel}</strong> is pending for{" "}
+            <strong>{customerName}</strong> ({installationId}). You can clear it later when completing this stage.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+          {presets.length > 0 ? (
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Quick select</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {presets.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setReasonText(preset)}
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                      reasonText.trim() === preset
+                        ? "border-amber-400 bg-amber-100 text-amber-900 font-medium"
+                        : "border-border bg-muted/40 text-foreground/85 hover:bg-muted"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <Label htmlFor="pending-reason-input">Reason / Excuse</Label>
+            <Textarea
+              id="pending-reason-input"
+              placeholder="Write why this stage is delayed or pending..."
+              value={reasonText}
+              onChange={(e) => setReasonText(e.target.value)}
+              rows={3}
+              maxLength={500}
+              autoFocus
+              required
+            />
+            <p className="text-right text-[11px] text-muted-foreground">{reasonText.length}/500</p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={saving || !reasonText.trim()}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save Reason
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 const STEPS: Array<{
   key: PostInstallStage
@@ -63,14 +264,19 @@ export function InstallationPostWorkflowCard({
   const [busy, setBusy] = useState(false)
   const [dcrDialogOpen, setDcrDialogOpen] = useState(false)
   const [dcrInput, setDcrInput] = useState("")
+  const [reasonDialogOpen, setReasonDialogOpen] = useState(false)
+  const [showReasonHistory, setShowReasonHistory] = useState(false)
 
   const stage = getEffectivePostInstallStage(installation.status, installation.qualityCheck)
   const stageMeta = getPostInstallStageMeta(stage)
   const wf = extractPostInstallWorkflow(installation.qualityCheck)
+  const activeReason = getActiveStageReason(wf, stage)
+  const reasonHistory = Array.isArray(wf?.reasonHistory) ? wf.reasonHistory : []
   const canAct = Boolean(userRole && ALLOWED_ROLES.has(userRole))
+  const canAddReason = canAct && isReasonableStage(stage)
   const currentStepIdx = STAGE_ORDER[stage]
 
-  const runAction = async (action: PostInstallWorkflowAction, dcrNumber?: string) => {
+  const runAction = async (action: Exclude<PostInstallWorkflowAction, "add_reason">, dcrNumber?: string) => {
     setBusy(true)
     try {
       const headers = await Promise.race([
@@ -108,7 +314,7 @@ export function InstallationPostWorkflowCard({
       }
       dispatchAlertsRefresh()
       onUpdated()
-      const successMessages: Record<PostInstallWorkflowAction, { title: string; description: string }> = {
+      const successMessages: Record<Exclude<PostInstallWorkflowAction, "add_reason">, { title: string; description: string }> = {
         mark_completed: {
           title: "Installation marked completed",
           description: "Ready to create DCR.",
@@ -211,7 +417,8 @@ export function InstallationPostWorkflowCard({
                   <p className="text-xs text-muted-foreground">
                     Installation marked completed
                     {wf?.completedAt ? ` on ${formatSafeDateTime(wf.completedAt)}` : ""}. Click{" "}
-                    <strong>DCR Completed</strong> and enter the DCR number once created.
+                    <strong>DCR Completed</strong> and enter the DCR number once created, or log an{" "}
+                    <strong>Excuse / Reason</strong> if pending.
                   </p>
                 </>
               ) : stage === "portal_pending" ? (
@@ -245,7 +452,20 @@ export function InstallationPostWorkflowCard({
             </div>
 
             {canAct && stage !== "all_done" ? (
-              <div className="shrink-0">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {canAddReason ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setReasonDialogOpen(true)}
+                    className="w-full border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 sm:w-auto"
+                  >
+                    <MessageSquareWarning className="mr-2 h-4 w-4 text-amber-700" />
+                    {activeReason ? "Edit Reason" : "Excuse / Reason"}
+                  </Button>
+                ) : null}
+
                 {stage === "awaiting_completion" ? (
                   <Button
                     type="button"
@@ -293,6 +513,53 @@ export function InstallationPostWorkflowCard({
               </div>
             ) : null}
           </div>
+
+          {/* Active pending reason banner */}
+          {activeReason ? (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+              <MessageSquareWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-semibold">
+                  Pending Reason ({stageMeta.shortLabel}): <span className="font-normal">{activeReason.reason}</span>
+                </p>
+                <p className="text-[11px] text-amber-800/80">
+                  Recorded by {activeReason.createdByName || "Coordinator"}
+                  {activeReason.createdAt ? ` · ${formatSafeDateTime(activeReason.createdAt)}` : ""}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Audit history of all logged pending reasons */}
+          {reasonHistory.length > 0 ? (
+            <div className="rounded-lg border border-border/80 bg-muted/20">
+              <button
+                type="button"
+                onClick={() => setShowReasonHistory((prev) => !prev)}
+                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <span>Pending Reason History ({reasonHistory.length})</span>
+                {showReasonHistory ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+              {showReasonHistory ? (
+                <div className="space-y-2 border-t border-border/70 px-3.5 py-2.5">
+                  {[...reasonHistory].reverse().map((entry, idx) => (
+                    <div key={`${entry.createdAt}-${idx}`} className="flex flex-wrap items-start justify-between gap-2 text-xs">
+                      <div>
+                        <span className="mr-1.5 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-px text-[10px] font-medium text-amber-900">
+                          {getPostInstallStageMeta(entry.stage).shortLabel}
+                        </span>
+                        <span className="text-foreground">{entry.reason}</span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">
+                        {entry.createdByName || "Coordinator"} · {formatSafeDateTime(entry.createdAt)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -327,6 +594,18 @@ export function InstallationPostWorkflowCard({
           </form>
         </DialogContent>
       </Dialog>
+
+      {isReasonableStage(stage) ? (
+        <PendingReasonDialog
+          open={reasonDialogOpen}
+          onOpenChange={setReasonDialogOpen}
+          stage={stage}
+          installationId={installation.id}
+          customerName={installation.customerName}
+          initialReason={activeReason?.reason}
+          onSaved={() => onUpdated()}
+        />
+      ) : null}
     </>
   )
 }

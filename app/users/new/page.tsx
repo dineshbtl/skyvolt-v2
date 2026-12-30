@@ -3,13 +3,14 @@
 import type React from "react"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { ArrowLeft, Save, Loader2, Eye, EyeOff } from "lucide-react"
 import { useForm } from "react-hook-form"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { useFormDraft } from "@/lib/store/use-form-draft"
 import { DraftBanner } from "@/components/draft-banner"
+import { buildAuthHeaders } from "@/lib/data/auth-headers"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,10 +31,69 @@ import { getCityOptionsForState, getAllCityOptions } from "@/lib/data/indian-cit
 
 type CreateUserFormValues = CreateUserInput & { stateOther?: string; districtOther?: string; cityOther?: string }
 
+function getSafeNextPath(raw: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null
+  return trimmed
+}
+
 export default function NewUserPage() {
+  return (
+    <Suspense fallback={<div className="p-6 sm:p-8 text-sm text-muted-foreground">Loading...</div>}>
+      <NewUserFormContent />
+    </Suspense>
+  )
+}
+
+function NewUserFormContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { role: actorRole } = useRole()
-  const availableRoles: Role[] = actorRole === "village_supervisor" ? ["installer"] : ROLES_LIST
+  const isSupervisor = actorRole === "supervisor"
+  const isVillageSupervisor = actorRole === "village_supervisor"
+
+  const availableRoles: Role[] = isVillageSupervisor
+    ? ["installer"]
+    : isSupervisor
+      ? ["village_supervisor"]
+      : ROLES_LIST
+
+  const lockedRole: Role | null = isSupervisor
+    ? "village_supervisor"
+    : isVillageSupervisor
+      ? "installer"
+      : null
+
+  const safeNext = getSafeNextPath(searchParams.get("next"))
+  const defaultRedirect = isSupervisor
+    ? (safeNext ?? "/assignments/blocks")
+    : isVillageSupervisor
+      ? (safeNext ?? "/assignments/locations")
+      : (safeNext ?? "/users")
+  const backHref = isSupervisor
+    ? (safeNext ?? "/assignments")
+    : isVillageSupervisor
+      ? (safeNext ?? "/assignments")
+      : (safeNext ?? "/users")
+  const backLabel = backHref.startsWith("/assignments/blocks")
+    ? "Back to Village Blocks"
+    : backHref.startsWith("/assignments/locations")
+      ? "Back to Location Assignments"
+      : backHref.startsWith("/assignments")
+        ? "Back to Assignments"
+        : "Back to Users"
+
+  const pageTitle = isSupervisor
+    ? "Create Coordinator"
+    : isVillageSupervisor
+      ? "Create Installer"
+      : "Create User"
+  const pageSubtitle = isSupervisor
+    ? "Create a new Block / Village Supervisor (Coordinator) account, then assign village blocks or locations to them."
+    : isVillageSupervisor
+      ? "Create a new Installer account, then assign locations in your block to them."
+      : "Add a new user with full name, email, password, role, address and status."
 
   const form = useForm<CreateUserFormValues>({
     resolver: zodResolver(
@@ -47,7 +107,7 @@ export default function NewUserPage() {
       name: "",
       email: "",
       password: "",
-      role: "",
+      role: lockedRole ?? "",
       status: "active",
       phone: "",
       aadharNo: "",
@@ -61,6 +121,13 @@ export default function NewUserPage() {
     },
     mode: "onTouched",
   })
+
+  // Auto-select the locked role once actorRole resolves
+  useEffect(() => {
+    if (lockedRole) {
+      form.setValue("role", lockedRole, { shouldValidate: true })
+    }
+  }, [lockedRole, form])
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -89,7 +156,12 @@ export default function NewUserPage() {
   const handleRestoreDraft = () => {
     const d = userDraft.restore()
     if (d) {
-      form.reset({ ...form.getValues(), ...d, password: form.getValues("password") })
+      form.reset({
+        ...form.getValues(),
+        ...d,
+        role: lockedRole ?? d.role,
+        password: form.getValues("password"),
+      })
     }
     setDraftBannerOpen(false)
     toast({
@@ -114,19 +186,24 @@ export default function NewUserPage() {
   const onSubmit = async (values: CreateUserFormValues) => {
     const payload: CreateUserInput = {
       ...values,
+      role: lockedRole ?? values.role,
       state: values.state === OTHER ? (values.stateOther ?? "").trim() : values.state,
       district: values.district === OTHER ? (values.districtOther ?? "").trim() : values.district,
       city: values.city === OTHER ? (values.cityOther ?? "").trim() : values.city,
     }
     setIsSubmitting(true)
     try {
-      const user = await createUserAction(payload)
+      const authHeaders = await buildAuthHeaders(true)
+      const bearerToken = authHeaders.Authorization?.replace(/^Bearer\s+/i, "") || undefined
+      const user = await createUserAction(payload, bearerToken)
       userDraft.clear()
       toast({
-        title: "User created",
-        description: `${user.name} (${roleLabel(user.role)}) was created successfully.`,
+        title: isSupervisor ? "Coordinator created" : isVillageSupervisor ? "Installer created" : "User created",
+        description: isSupervisor
+          ? `${user.name} (${roleLabel(user.role)}) created — you can now assign a block or locations to them.`
+          : `${user.name} (${roleLabel(user.role)}) was created successfully.`,
       })
-      router.push("/users")
+      router.push(defaultRedirect)
     } catch (e) {
       console.error('[onSubmit] Error creating user:', e)
       const errorMessage = e instanceof Error ? e.message : "Please try again."
@@ -143,10 +220,10 @@ export default function NewUserPage() {
   return (
     <div className="p-6 sm:p-8">
       <div className="mb-6">
-        <Link href="/users">
+        <Link href={backHref}>
           <Button variant="ghost" className="text-foreground hover:bg-accent">
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Users
+            {backLabel}
           </Button>
         </Link>
       </div>
@@ -164,8 +241,8 @@ export default function NewUserPage() {
 
       <Card className="max-w-2xl border-border bg-card shadow-sm rounded-xl">
         <CardHeader>
-          <CardTitle className="text-2xl text-foreground">Create User</CardTitle>
-          <p className="text-sm text-muted-foreground">Add a new user with full name, email, password, role, address and status.</p>
+          <CardTitle className="text-2xl text-foreground">{pageTitle}</CardTitle>
+          <p className="text-sm text-muted-foreground">{pageSubtitle}</p>
         </CardHeader>
         <CardContent>
           <Form {...form}>
@@ -236,7 +313,11 @@ export default function NewUserPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Role</FormLabel>
-                    <Select value={field.value || " "} onValueChange={(v) => field.onChange(v === " " ? "" : v)}>
+                    <Select
+                      value={lockedRole ?? (field.value || " ")}
+                      disabled={Boolean(lockedRole)}
+                      onValueChange={(v) => field.onChange(v === " " ? "" : v)}
+                    >
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Select role" />
@@ -251,6 +332,15 @@ export default function NewUserPage() {
                         ))}
                       </SelectContent>
                     </Select>
+                    {isSupervisor ? (
+                      <p className="text-xs text-muted-foreground">
+                        Section Supervisors can create Coordinators (Block / Village Supervisors).
+                      </p>
+                    ) : isVillageSupervisor ? (
+                      <p className="text-xs text-muted-foreground">
+                        Coordinators can create Installers under them.
+                      </p>
+                    ) : null}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -435,9 +525,11 @@ export default function NewUserPage() {
 
               {/* Submit — same style as installation form */}
               <div className="rounded-xl border-2 border-green-200 bg-muted/50/80 p-5">
-                <p className="mb-4 text-sm font-medium text-green-800">Ready? Create user</p>
+                <p className="mb-4 text-sm font-medium text-green-800">
+                  {isSupervisor ? "Ready? Create coordinator" : isVillageSupervisor ? "Ready? Create installer" : "Ready? Create user"}
+                </p>
                 <div className="flex flex-wrap gap-4">
-                  <Button type="button" variant="outline" size="lg" onClick={() => router.push("/users")} className="border-solar text-foreground">
+                  <Button type="button" variant="outline" size="lg" onClick={() => router.push(backHref)} className="border-solar text-foreground">
                     Cancel
                   </Button>
                   <Button
@@ -447,7 +539,7 @@ export default function NewUserPage() {
                     className="min-w-[220px] bg-green-600 py-6 text-base font-semibold text-white shadow-lg hover:bg-green-700 focus-visible:ring-2 focus-visible:ring-green-500"
                   >
                     {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    {isSubmitting ? "Creating..." : "Create User"}
+                    {isSubmitting ? "Creating..." : pageTitle}
                   </Button>
                 </div>
               </div>

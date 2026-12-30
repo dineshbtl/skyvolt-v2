@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, RefreshCw, CheckSquare, ChevronDown, X } from "lucide-react"
+import { ArrowLeft, RefreshCw, CheckSquare, ChevronDown, UserPlus, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -179,10 +179,27 @@ export default function LocationAssignmentsPage() {
               : "Section Supervisors assign locations to Village Supervisors; Village Supervisors assign them to Installers."}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {role === "supervisor" ? (
+            <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
+              <Link href="/users/new?next=/assignments/locations">
+                <UserPlus className="h-4 w-4 mr-1.5" />
+                Create Coordinator
+              </Link>
+            </Button>
+          ) : isVillageSupervisor ? (
+            <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
+              <Link href="/users/new?next=/assignments/locations">
+                <UserPlus className="h-4 w-4 mr-1.5" />
+                Create Installer
+              </Link>
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <Card>

@@ -2,6 +2,7 @@ import type { Installation } from "@/lib/store/installations"
 import { latestInstallerAssignedFromSurveyActivity } from "@/lib/server/survey-installer-activity"
 import {
   extractPostInstallWorkflow,
+  getActiveStageReason,
   getEffectivePostInstallStage,
   type PostInstallStage,
 } from "@/lib/installation-post-workflow"
@@ -35,6 +36,7 @@ export type InstallationListMappedItem = {
   createdAt: string
   postInstallStage?: PostInstallStage
   dcrNumber?: string
+  pendingReason?: string
   assignedInstallerId?: string
   assignedInstallerName?: string
   installerAssignedByName?: string
@@ -102,6 +104,7 @@ export function mapInstallationRowsToListItems(
     const surveyInfo = sid ? surveyInfoById.get(sid) : undefined
     const wf = extractPostInstallWorkflow(row.quality_check)
     const postInstallStage = getEffectivePostInstallStage(row.status, row.quality_check)
+    const activeReason = getActiveStageReason(wf, postInstallStage)
     return {
       id: row.id,
       projectId: row.project_id ?? undefined,
@@ -116,6 +119,7 @@ export function mapInstallationRowsToListItems(
       createdAt: row.created_at,
       postInstallStage,
       dcrNumber: wf?.dcrNumber,
+      pendingReason: activeReason?.reason,
       assignedInstallerId: assigned?.id,
       assignedInstallerName: assigned?.name,
       installerAssignedByName: assign?.byName,

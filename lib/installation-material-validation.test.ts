@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   solarPanelLineHasAllIdentifiers,
   validateMaterialsList,
+  validateRequiredMaterialPhotos,
 } from "@/lib/installation-material-validation"
 
 describe("solarPanelLineHasAllIdentifiers", () => {
@@ -82,7 +83,7 @@ describe("validateMaterialsList", () => {
     expect(msg).toContain("panel 3")
   })
 
-  it("still requires serial for mounting structure", () => {
+  it("still requires serial for mounting structure and structure", () => {
     const msg = validateMaterialsList([
       {
         name: "Mounting Structure",
@@ -93,13 +94,88 @@ describe("validateMaterialsList", () => {
     expect(msg).toContain("Mounting Structure")
     expect(msg).toContain("serial number")
     expect(msg).toContain("barcode-only")
+
+    const msg2 = validateMaterialsList([
+      {
+        name: "Structure",
+        serialNumber: "",
+        barcode: "",
+      },
+    ])
+    expect(msg2).toContain("Structure")
+    expect(msg2).toContain("serial number")
   })
 
-  it("detects duplicate serials across lines", () => {
+  it("treats ACDB/DCDB and warehouse pipe/kit names as quantity-only (no serial)", () => {
+    expect(
+      validateMaterialsList([
+        { name: "ACDB Box & DCDB Box", serialNumber: "", barcode: "", quantity: 1 },
+        { name: "1' FLEXIBLE PIPE", serialNumber: "", barcode: "", quantity: 2 },
+        { name: "Bolts Set", serialNumber: "", barcode: "", quantity: 1 },
+      ])
+    ).toBeNull()
+  })
+
+  it("treats warehouse cable/wire names as length in meters (no serial)", () => {
+    expect(
+      validateMaterialsList([
+        { name: "4.0 Sqmm DC Cable BLACK", serialNumber: "", barcode: "", lengthMeters: "10" },
+        { name: "16SQMM GREEN WIRE", serialNumber: "", barcode: "", lengthMeters: "25" },
+      ])
+    ).toBeNull()
+  })
+
+  it("detects duplicate serials across serialized lines (structure & inverter)", () => {
     const msg = validateMaterialsList([
       { name: "Mounting Structure", serialNumber: "X1", barcode: "" },
-      { name: "ACDB Box & DCDB Box", serialNumber: "X1", barcode: "" },
+      { name: "Inverter", serialNumber: "X1", barcode: "" },
     ])
     expect(msg).toContain("duplicate serial")
+  })
+})
+
+describe("validateRequiredMaterialPhotos", () => {
+  it("requires photos for inverter and structure (both Mounting Structure and Structure)", () => {
+    expect(validateRequiredMaterialPhotos([{ name: "Inverter" }])).toContain("Inverter")
+    expect(validateRequiredMaterialPhotos([{ name: "Structure" }])).toContain("Structure")
+    expect(validateRequiredMaterialPhotos([{ name: "Mounting Structure" }])).toContain("Mounting Structure")
+    expect(
+      validateRequiredMaterialPhotos([
+        { name: "Inverter", photo: { url: "https://example.com/inv.jpg" } },
+        { name: "Structure", photo: { url: "https://example.com/str.jpg" } },
+      ])
+    ).toBeNull()
+  })
+
+  it("requires all 4 panel photos (new file or saved URL)", () => {
+    const missing = validateRequiredMaterialPhotos([
+      {
+        name: "Solar PV Module",
+        panelPhotos: [{ url: "1" }, { url: "2" }, null, { url: "4" }],
+      },
+    ])
+    expect(missing).toContain("panel 3")
+
+    const ok = validateRequiredMaterialPhotos([
+      {
+        name: "Solar PV Module",
+        panelPhotos: [{ url: "1" }, { url: "2" }, { url: "3" }, { url: "4" }],
+      },
+    ])
+    expect(ok).toBeNull()
+  })
+
+  it("leaves photos optional for all cables, wires, pipes, ACDB/DCDB, and kit items", () => {
+    expect(
+      validateRequiredMaterialPhotos([
+        { name: "1' FLEXIBLE PIPE" },
+        { name: "ACDB BOX& DCDB BOX" },
+        { name: "4.0 Sqmm DC Cable BLACK" },
+        { name: "16SQMM GREEN WIRE" },
+        { name: "Bolts Set" },
+        { name: "EARTHING KIT" },
+        { name: "CONDUIT KIT" },
+      ])
+    ).toBeNull()
   })
 })

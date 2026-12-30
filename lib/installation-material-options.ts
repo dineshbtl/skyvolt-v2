@@ -32,6 +32,7 @@ export const MATERIAL_TYPES_USE_LENGTH_METERS = [
 /** Kit items tracked by quantity count (no serial number). */
 export const MATERIAL_TYPES_USE_QUANTITY = [
   "Bolts Set",
+  "ACDB Box & DCDB Box",
   "MC4 Connectors Pack",
   "45x45 PVC Channel",
   "PVC Pipe",
@@ -40,12 +41,8 @@ export const MATERIAL_TYPES_USE_QUANTITY = [
   "Conduit Kit",
 ] as const
 
-export function materialUsesLengthInsteadOfSerial(name: string): boolean {
-  return (MATERIAL_TYPES_USE_LENGTH_METERS as readonly string[]).includes(name)
-}
-
-export function materialUsesQuantity(name: string): boolean {
-  return (MATERIAL_TYPES_USE_QUANTITY as readonly string[]).includes(name)
+function normMaterialName(name: string): string {
+  return name.trim().toLowerCase()
 }
 
 export const SOLAR_PANEL_TYPE = "Solar PV Module"
@@ -53,12 +50,52 @@ export const SOLAR_PANEL_TYPE = "Solar PV Module"
 export const INVERTER_TYPE = "Inverter" as const
 
 export function materialUsesPanelSerialSet(name: string): boolean {
-  return name === SOLAR_PANEL_TYPE
+  const n = normMaterialName(name)
+  if (!n) return false
+  return n === normMaterialName(SOLAR_PANEL_TYPE) || n.includes("solar pv module") || n.includes("panel")
 }
 
 /** Serial or barcode alone is enough (barcode satisfies the line). */
 export function materialAllowsSerialOrBarcode(name: string): boolean {
-  return name === INVERTER_TYPE
+  const n = normMaterialName(name)
+  if (!n) return false
+  return n === normMaterialName(INVERTER_TYPE) || n.includes("inverter")
+}
+
+/** Mounting structure / structure (serial tracked). */
+export function materialIsStructure(name: string): boolean {
+  const n = normMaterialName(name)
+  if (!n) return false
+  return n.includes("structure")
+}
+
+/** Only Solar PV Modules (panels), Inverters, and Structures use serial numbers. */
+export function materialRequiresSerial(name: string): boolean {
+  return (
+    materialUsesPanelSerialSet(name) ||
+    materialAllowsSerialOrBarcode(name) ||
+    materialIsStructure(name)
+  )
+}
+
+/** Cables / wires tracked by length in meters (never serial numbers). */
+export function materialUsesLengthInsteadOfSerial(name: string): boolean {
+  const n = normMaterialName(name)
+  if (!n) return false
+  if (materialRequiresSerial(name)) return false
+  if ((MATERIAL_TYPES_USE_LENGTH_METERS as readonly string[]).some((t) => normMaterialName(t) === n)) {
+    return true
+  }
+  return n.includes("cable") || n.includes("wire")
+}
+
+/** All other non-empty materials (pipes, bolts, ACDB/DCDB, kits, etc.) use quantity (no serial numbers). */
+export function materialUsesQuantity(name: string): boolean {
+  const n = normMaterialName(name)
+  if (!n) return false
+  if (materialRequiresSerial(name)) return false
+  if (materialUsesLengthInsteadOfSerial(name)) return false
+  return true
 }
 
 /** Default quantity for each BOM material (for Load All BOM feature). */

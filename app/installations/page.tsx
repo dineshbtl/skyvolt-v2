@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,11 @@ import {
   Play,
   CheckCircle,
   Loader2,
+  ClipboardCheck,
+  Globe,
+  KeyRound,
+  MessageSquareWarning,
+  X,
 } from "lucide-react"
 import Link from "next/link"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -33,7 +38,14 @@ import { prefetchInstallationEditPath, prefetchInstallationPaths } from "@/lib/s
 import { ListPageShell } from "@/components/list-page-shell"
 import { InstallationsInstallerPortfolio } from "@/components/installations-installer-portfolio"
 import { useInstallationWorkflowMode } from "@/lib/data/project-settings"
-import { getPostInstallStageMeta } from "@/lib/installation-post-workflow"
+import { buildAuthHeaders } from "@/lib/data/auth-headers"
+import {
+  ALERTS_REFRESH_EVENT,
+  getPostInstallStageMeta,
+  type StageReasonStage,
+} from "@/lib/installation-post-workflow"
+import { PendingReasonDialog } from "@/components/installation-post-workflow-card"
+import type { InstallationAlertItem, PostInstallStageCounts } from "@/app/api/installations/alerts/route"
 
 /**
  * Installation KPI tiles are role-specific (do not unify across roles):
@@ -69,6 +81,55 @@ export default function InstallationsPage() {
   } = useInstallationsPaginated()
 
   const [view, setView] = useState<"cards" | "table">("table")
+
+  // Coordinator post-install KPI counts (DCR Pending / Portal Pending / OTP Pending)
+  const isCoordinatorView =
+    roleReady &&
+    (effectiveRole === "village_supervisor" ||
+      effectiveRole === "supervisor" ||
+      effectiveRole === "manager" ||
+      effectiveRole === "admin")
+  const [stageCounts, setStageCounts] = useState<PostInstallStageCounts>({
+    awaitingCompletion: 0,
+    dcrPending: 0,
+    portalPending: 0,
+    otpPending: 0,
+    allDone: 0,
+  })
+  const [stageItems, setStageItems] = useState<InstallationAlertItem[]>([])
+  const [stageLoading, setStageLoading] = useState(false)
+  const [stageFilter, setStageFilter] = useState<StageReasonStage | null>(null)
+  const [reasonDialogTarget, setReasonDialogTarget] = useState<InstallationAlertItem | null>(null)
+
+  const loadCoordinatorStageKpis = useCallback(async () => {
+    if (!isCoordinatorView) return
+    setStageLoading(true)
+    try {
+      const headers = await buildAuthHeaders(false)
+      const res = await fetch("/api/installations/alerts", { headers, cache: "no-store" })
+      if (!res.ok) return
+      const json = (await res.json()) as {
+        stageCounts?: PostInstallStageCounts
+        items?: InstallationAlertItem[]
+      }
+      if (json.stageCounts) setStageCounts(json.stageCounts)
+      setStageItems(json.items ?? [])
+    } catch {
+      // non-blocking
+    } finally {
+      setStageLoading(false)
+    }
+  }, [isCoordinatorView])
+
+  useEffect(() => {
+    if (!isCoordinatorView) return
+    void loadCoordinatorStageKpis()
+    const onRefresh = () => {
+      void loadCoordinatorStageKpis()
+    }
+    window.addEventListener(ALERTS_REFRESH_EVENT, onRefresh)
+    return () => window.removeEventListener(ALERTS_REFRESH_EVENT, onRefresh)
+  }, [isCoordinatorView, loadCoordinatorStageKpis])
 
   // Debounce search input so we don't fire a query on every keystroke
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -239,6 +300,189 @@ export default function InstallationsPage() {
         </div>
       </div>
 
+      {/* Coordinator post-install pending KPIs: DCR / Portal / OTP */}
+      {isCoordinatorView ? (
+        <div className="mb-6 sm:mb-8 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {([
+              {
+                stage: "dcr_pending" as const,
+                label: "DCR Pending",
+                value: stageCounts.dcrPending,
+                caption: "Ready to create DCR",
+                icon: ClipboardCheck,
+                border: "border-blue-200",
+                bg: "bg-blue-50/70",
+                iconBg: "bg-blue-100 text-blue-700",
+                text: "text-blue-900",
+                ring: "ring-blue-500",
+              },
+              {
+                stage: "portal_pending" as const,
+                label: "Portal Pending",
+                value: stageCounts.portalPending,
+                caption: "DCR saved — update portal",
+                icon: Globe,
+                border: "border-purple-200",
+                bg: "bg-purple-50/70",
+                iconBg: "bg-purple-100 text-purple-700",
+                text: "text-purple-900",
+                ring: "ring-purple-500",
+              },
+              {
+                stage: "otp_pending" as const,
+                label: "OTP Pending",
+                value: stageCounts.otpPending,
+                caption: "Portal updated — awaiting OTP",
+                icon: KeyRound,
+                border: "border-orange-200",
+                bg: "bg-orange-50/70",
+                iconBg: "bg-orange-100 text-orange-700",
+                text: "text-orange-900",
+                ring: "ring-orange-500",
+              },
+            ]).map((tile) => {
+              const Icon = tile.icon
+              const active = stageFilter === tile.stage
+              return (
+                <button
+                  key={tile.stage}
+                  type="button"
+                  onClick={() =>
+                    setStageFilter((prev) => (prev === tile.stage ? null : tile.stage))
+                  }
+                  aria-pressed={active}
+                  disabled={stageLoading}
+                  className={`rounded-xl border ${tile.border} ${tile.bg} p-4 text-left shadow-sm transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 ${tile.ring} ${
+                    active ? `ring-2 ${tile.ring} ring-offset-2 ring-offset-background` : ""
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className={`text-sm font-medium ${tile.text}`}>{tile.label}</p>
+                      <p className={`mt-1.5 text-3xl font-bold tabular-nums ${tile.text}`}>
+                        {stageLoading ? "..." : tile.value}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {active ? "Showing list below — click to clear" : tile.caption}
+                      </p>
+                    </div>
+                    <div className={`rounded-lg p-2.5 ${tile.iconBg}`}>
+                      <Icon className="h-5 w-5" aria-hidden />
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          {stageFilter ? (
+            <Card className="border-border bg-card shadow-sm rounded-xl overflow-hidden">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 pb-3">
+                <div>
+                  <CardTitle className="text-base">
+                    {getPostInstallStageMeta(stageFilter).label} (
+                    {stageItems.filter((it) => it.stage === stageFilter).length})
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    Add an excuse/reason if delayed, or open the installation to mark this stage completed.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setStageFilter(null)}
+                  className="rounded-lg"
+                >
+                  <X className="mr-1 h-3.5 w-3.5" />
+                  Clear Filter
+                </Button>
+              </CardHeader>
+              <CardContent className="p-0 overflow-x-auto">
+                {stageItems.filter((it) => it.stage === stageFilter).length === 0 ? (
+                  <p className="py-8 text-center text-sm text-muted-foreground">
+                    No installations currently in {getPostInstallStageMeta(stageFilter).shortLabel}.
+                  </p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>ID</TableHead>
+                        <TableHead>Customer</TableHead>
+                        <TableHead>DCR No.</TableHead>
+                        <TableHead>Pending Reason / Excuse</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {stageItems
+                        .filter((it) => it.stage === stageFilter)
+                        .map((item) => (
+                          <TableRow key={item.id}>
+                            <TableCell className="font-medium">
+                              <Link
+                                href={`/installations/${item.id}`}
+                                className="underline underline-offset-4"
+                              >
+                                {item.id}
+                              </Link>
+                            </TableCell>
+                            <TableCell>
+                              <div className="font-medium text-sm">{item.customerName}</div>
+                              {item.engineerName ? (
+                                <div className="text-xs text-muted-foreground">
+                                  Installer: {item.engineerName}
+                                </div>
+                              ) : null}
+                            </TableCell>
+                            <TableCell className="font-mono text-xs">
+                              {item.dcrNumber || "—"}
+                            </TableCell>
+                            <TableCell className="max-w-xs text-xs">
+                              {item.pendingReason ? (
+                                <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-amber-950">
+                                  <div>{item.pendingReason}</div>
+                                  {item.pendingReasonBy ? (
+                                    <div className="mt-0.5 text-[10px] text-amber-800/80">
+                                      by {item.pendingReasonBy}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground">No reason added yet</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setReasonDialogTarget(item)}
+                                  className="rounded-lg border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                                >
+                                  <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
+                                  {item.pendingReason ? "Edit Reason" : "Excuse / Reason"}
+                                </Button>
+                                <Button asChild size="sm" className="rounded-lg bg-gradient-primary-button text-white hover:opacity-90">
+                                  <Link href={`/installations/${item.id}`}>
+                                    Open
+                                  </Link>
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Filters */}
       <Card className="mb-6 bg-card border-border shadow-sm rounded-xl">
         <CardContent className="pt-6">
@@ -367,6 +611,11 @@ export default function InstallationsPage() {
                                   {installation.dcrNumber ? (
                                     <span className="font-mono text-[10px] text-muted-foreground">
                                       DCR: {installation.dcrNumber}
+                                    </span>
+                                  ) : null}
+                                  {installation.pendingReason ? (
+                                    <span className="w-full rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
+                                      Reason: {installation.pendingReason}
                                     </span>
                                   ) : null}
                                 </div>
@@ -519,6 +768,15 @@ export default function InstallationsPage() {
                                       DCR: {i.dcrNumber}
                                     </span>
                                   ) : null}
+                                  {i.pendingReason ? (
+                                    <span
+                                      title={i.pendingReason}
+                                      className="inline-flex max-w-[200px] items-center gap-1 truncate rounded border border-amber-200 bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-900"
+                                    >
+                                      <MessageSquareWarning className="h-2.5 w-2.5 shrink-0" />
+                                      <span className="truncate">{i.pendingReason}</span>
+                                    </span>
+                                  ) : null}
                                 </div>
                               )
                             })()}
@@ -604,6 +862,24 @@ export default function InstallationsPage() {
             </div>
           )}
           </CardContent>
+          {reasonDialogTarget &&
+          (reasonDialogTarget.stage === "dcr_pending" ||
+            reasonDialogTarget.stage === "portal_pending" ||
+            reasonDialogTarget.stage === "otp_pending") ? (
+            <PendingReasonDialog
+              open={Boolean(reasonDialogTarget)}
+              onOpenChange={(open) => {
+                if (!open) setReasonDialogTarget(null)
+              }}
+              stage={reasonDialogTarget.stage}
+              installationId={reasonDialogTarget.id}
+              customerName={reasonDialogTarget.customerName}
+              initialReason={reasonDialogTarget.pendingReason}
+              onSaved={() => {
+                void loadCoordinatorStageKpis()
+              }}
+            />
+          ) : null}
         </Tabs>
       </Card>
     </ListPageShell>

@@ -17,11 +17,22 @@ export type PostInstallStage =
   | 'otp_pending'
   | 'all_done'
 
+export type StageReasonStage = 'dcr_pending' | 'portal_pending' | 'otp_pending'
+
+export type StageReason = {
+  stage: StageReasonStage
+  reason: string
+  createdAt: string
+  createdBy?: string
+  createdByName?: string
+}
+
 export type PostInstallWorkflowAction =
   | 'mark_completed'
   | 'dcr_completed'
   | 'portal_updated'
   | 'otp_completed'
+  | 'add_reason'
 
 export type PostInstallWorkflow = {
   stage?: Exclude<PostInstallStage, 'awaiting_completion'>
@@ -40,6 +51,20 @@ export type PostInstallWorkflow = {
   completedByName?: string
   coordinatorId?: string
   coordinatorAlertedAt?: string
+  pendingReasons?: Partial<Record<StageReasonStage, StageReason>>
+  reasonHistory?: StageReason[]
+}
+
+export function isReasonableStage(stage: PostInstallStage): stage is StageReasonStage {
+  return stage === 'dcr_pending' || stage === 'portal_pending' || stage === 'otp_pending'
+}
+
+export function getActiveStageReason(
+  wf: PostInstallWorkflow | undefined,
+  stage: PostInstallStage,
+): StageReason | undefined {
+  if (!wf?.pendingReasons || !isReasonableStage(stage)) return undefined
+  return wf.pendingReasons[stage]
 }
 
 export const ALERTS_REFRESH_EVENT = 'solarepc:alerts-refresh'

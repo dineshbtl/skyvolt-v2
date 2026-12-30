@@ -92,7 +92,7 @@ export async function GET(request: Request) {
       .from("house_material_delivery")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(500)
+      .limit(2000)
     let deliveriesRaw: Array<Record<string, unknown>> = []
     if (scope.mode === "village_supervisor") {
       // Show ALL deliveries mapped to houses assigned to this coordinator (including Excel uploads by Section Supervisor)
@@ -127,12 +127,21 @@ export async function GET(request: Request) {
       if (typeof h.to_household_id === "string") surveyIds.add(h.to_household_id)
     }
 
-    const [profRes, srvRes] = await Promise.all([
+    const [profRes, srvRes, instRes] = await Promise.all([
       userIds.size > 0
         ? q(supabase).from("profiles").select("id, name, role").in("id", [...userIds])
         : Promise.resolve({ data: [] }),
       surveyIds.size > 0
-        ? q(supabase).from("surveys").select("id, service_no, beneficiary_name, site_location").in("id", [...surveyIds])
+        ? q(supabase)
+            .from("surveys")
+            .select("id, service_no, beneficiary_name, site_location, latest_installation_status")
+            .in("id", [...surveyIds])
+        : Promise.resolve({ data: [] }),
+      surveyIds.size > 0
+        ? q(supabase)
+            .from("installations")
+            .select("survey_id, status")
+            .in("survey_id", [...surveyIds])
         : Promise.resolve({ data: [] }),
     ])
 
@@ -141,15 +150,32 @@ export async function GET(request: Request) {
 
     const surveyMap = new Map<
       string,
-      { id: string; service_no: string; beneficiary_name: string; site_location?: { section?: string; village?: string } }
+      {
+        id: string
+        service_no: string
+        beneficiary_name: string
+        site_location?: { section?: string; village?: string }
+        latest_installation_status?: string | null
+      }
     >()
     for (const s of (srvRes.data ?? []) as Array<{
       id: string
       service_no: string
       beneficiary_name: string
       site_location?: { section?: string; village?: string }
+      latest_installation_status?: string | null
     }>) {
       surveyMap.set(s.id, s)
+    }
+
+    const completedSurveyIds = new Set<string>()
+    const latestInstStatusBySurvey = new Map<string, string>()
+    for (const inst of (instRes.data ?? []) as Array<{ survey_id?: string | null; status?: string | null }>) {
+      const sid = String(inst.survey_id ?? "").trim()
+      if (!sid) continue
+      const st = String(inst.status ?? "").trim()
+      if (st) latestInstStatusBySurvey.set(sid, st)
+      if (st.toLowerCase() === "completed") completedSurveyIds.add(sid)
     }
 
     // Compute held stock balances
@@ -233,7 +259,15 @@ export async function GET(request: Request) {
         }
       }),
       deliveries: filteredDeliveries.map((h) => {
-        const srv = typeof h.to_household_id === "string" ? surveyMap.get(h.to_household_id) : undefined
+        const sid = typeof h.to_household_id === "string" ? h.to_household_id : ""
+        const srv = sid ? surveyMap.get(sid) : undefined
+        const instStatus =
+          (sid ? latestInstStatusBySurvey.get(sid) : undefined) ??
+          (srv?.latest_installation_status ? String(srv.latest_installation_status) : null)
+        const installationCompleted =
+          h.status === "installed" ||
+          (sid ? completedSurveyIds.has(sid) : false) ||
+          String(srv?.latest_installation_status ?? "").toLowerCase() === "completed"
         return {
           id: h.id,
           locationId: h.to_household_id,
@@ -252,6 +286,8 @@ export async function GET(request: Request) {
           serialNos: h.serial_nos ?? [],
           status: h.status,
           installedRefId: h.installed_ref_id ?? null,
+          installationStatus: instStatus,
+          installationCompleted,
           notes: h.notes ?? null,
           createdAt: h.created_at,
         }

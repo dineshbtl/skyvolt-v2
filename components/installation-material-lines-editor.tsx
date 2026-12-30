@@ -11,6 +11,7 @@ import {
   MATERIAL_NAME_OPTIONS,
   BOM_DEFAULT_QUANTITIES,
   materialAllowsSerialOrBarcode,
+  materialRequiresSerial,
   materialUsesLengthInsteadOfSerial,
   materialUsesPanelSerialSet,
   materialUsesQuantity,
@@ -340,7 +341,7 @@ export function InstallationMaterialLinesEditor({
       { id: createMaterialLineId(), name: "DC Cable 4.0 Sqmm Black", serialNumber: "", barcode: "", lengthMeters: "10" },
       { id: createMaterialLineId(), name: "DC Cable 4.0 Sqmm Red & Black", serialNumber: "", barcode: "", lengthMeters: "10" },
       { id: createMaterialLineId(), name: "Earthing Wire 16 Sqmm Green", serialNumber: "", barcode: "", lengthMeters: "25" },
-      { id: createMaterialLineId(), name: "ACDB Box & DCDB Box", serialNumber: "", barcode: "", photoFile: null },
+      { id: createMaterialLineId(), name: "ACDB Box & DCDB Box", serialNumber: "", barcode: "", quantity: 1, photoFile: null },
       { id: createMaterialLineId(), name: "MC4 Connectors Pack", serialNumber: "", barcode: "", quantity: 1, photoFile: null },
       { id: createMaterialLineId(), name: "45x45 PVC Channel", serialNumber: "", barcode: "", quantity: 1, photoFile: null },
       { id: createMaterialLineId(), name: "PVC Pipe", serialNumber: "", barcode: "", quantity: 8, photoFile: null },
@@ -391,8 +392,8 @@ export function InstallationMaterialLinesEditor({
     <div className={cn("space-y-4", className)}>
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          Add one row per item. <strong>Solar PV Module</strong>: each of the 4 panels needs a <strong>serial or a barcode</strong> (either is enough), plus 4 photos.{" "}
-          <strong>Inverter</strong>: serial <strong>or</strong> barcode (barcode alone is OK). <strong>Cables</strong> use length in meters. Kit items use quantity.
+          Add one row per item. <strong>Solar PV Module</strong> (4 panels), <strong>Inverter</strong>, and <strong>Structure</strong> require serial numbers (or barcode) and <strong>photos</strong>.{" "}
+          <strong>Cables &amp; Wires</strong> use length in meters (mtrs), and all other items use <strong>quantity</strong> (qty) — photos are optional for them.
         </p>
         <Button
           type="button"
@@ -416,7 +417,7 @@ export function InstallationMaterialLinesEditor({
               <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 Panel set mode: for <strong>each of the 4 panels</strong>, enter a <strong>serial or a barcode</strong> (either satisfies that panel). Upload <strong>4 panel photos</strong>.
                 <div className="mt-1 font-medium">
-                  {`${[0, 1, 2, 3].filter((i) => panelSlotHasSerialOrBarcode(m, i)).length}/4 panels identified · ${(m.panelPhotoFiles ?? []).filter((f) => !!f).length}/4 photos`}
+                  {`${[0, 1, 2, 3].filter((i) => panelSlotHasSerialOrBarcode(m, i)).length}/4 panels identified · ${[0, 1, 2, 3].filter((i) => !!m.panelPhotoFiles?.[i] || !!m.panelPhotos?.[i]?.url?.trim()).length}/4 photos`}
                 </div>
               </div>
             )}
@@ -436,7 +437,14 @@ export function InstallationMaterialLinesEditor({
               </Button>
             </div>
 
-            <div className="grid items-start gap-4 sm:grid-cols-3">
+            <div
+              className={cn(
+                "grid items-start gap-4",
+                !m.name.trim() || materialRequiresSerial(m.name)
+                  ? "sm:grid-cols-3"
+                  : "sm:grid-cols-2",
+              )}
+            >
               <div className="min-w-0 sm:col-span-1">
                 <Label className="text-foreground">Material type</Label>
                 <Select
@@ -526,7 +534,7 @@ export function InstallationMaterialLinesEditor({
                   </>
                 ) : materialUsesLengthInsteadOfSerial(m.name) ? (
                   <>
-                    <Label className="text-foreground">Length (meters)</Label>
+                    <Label className="text-foreground">Length (mtrs)</Label>
                     <Input
                       value={m.lengthMeters ?? ""}
                       onChange={(e) => updateRow(m.id, { lengthMeters: e.target.value })}
@@ -538,13 +546,13 @@ export function InstallationMaterialLinesEditor({
                   </>
                 ) : materialUsesQuantity(m.name) ? (
                   <div>
-                    <Label className="text-foreground">Quantity</Label>
+                    <Label className="text-foreground">Quantity (qty)</Label>
                     <Input
-                      className="mt-2 border-solar"
+                      className="mt-2 border-solar bg-background"
                       type="number"
                       min={1}
                       value={m.quantity ?? 1}
-                      onChange={(e) => updateRow(m.id, { quantity: parseInt(e.target.value) || 1 })}
+                      onChange={(e) => updateRow(m.id, { quantity: parseInt(e.target.value, 10) || 1 })}
                       placeholder="Enter quantity"
                     />
                   </div>
@@ -576,6 +584,7 @@ export function InstallationMaterialLinesEditor({
                   </>
                 )}
               </div>
+              {(!m.name.trim() || materialRequiresSerial(m.name)) ? (
               <div>
                 {materialUsesPanelSerialSet(m.name) ? (
                   <>
@@ -676,19 +685,30 @@ export function InstallationMaterialLinesEditor({
                   </>
                 )}
               </div>
+              ) : null}
             </div>
-            {!materialUsesPanelSerialSet(m.name) && (
-              <div className="mt-4 max-w-xl">
-                <Label className="text-foreground">Material photo (optional)</Label>
+            {!materialUsesPanelSerialSet(m.name) && (() => {
+              const photoRequired = materialRequiresSerial(m.name)
+              const savedPhotoUrl =
+                materialPhotoDisplayUrls[`mat-${m.id}-evidence`] ??
+                (typeof m.photo?.url === "string" && m.photo.url.trim()
+                  ? rewriteStorageUrl(m.photo.url.trim())
+                  : undefined)
+              const hasPhoto = !!m.photoFile || !!savedPhotoUrl
+              return (
+              <div
+                className={cn(
+                  "mt-4 max-w-xl",
+                  photoRequired && !hasPhoto && "rounded-md border border-amber-400 bg-amber-50/40 p-3",
+                )}
+              >
+                <Label className="text-foreground">
+                  {photoRequired ? "Material photo (required)" : "Material photo (optional)"}
+                </Label>
                 <div className="mt-2">
                   <InlineImagePreview
                     file={m.photoFile ?? null}
-                    savedDisplayUrl={
-                      materialPhotoDisplayUrls[`mat-${m.id}-evidence`] ??
-                      (typeof m.photo?.url === "string" && m.photo.url.trim()
-                        ? rewriteStorageUrl(m.photo.url.trim())
-                        : undefined)
-                    }
+                    savedDisplayUrl={savedPhotoUrl}
                     alt={`${m.name || "Material"} photo`}
                     placeholder="No material photo"
                     busy={!!compressingPhotoKeys[`photo:${m.id}`]}
@@ -722,9 +742,14 @@ export function InstallationMaterialLinesEditor({
                 </div>
                 {m.photoFile ? (
                   <p className="mt-1 text-xs text-green-700">{m.photoFile.name}</p>
+                ) : savedPhotoUrl ? (
+                  <p className="mt-1 text-xs text-green-700">Saved photo attached</p>
+                ) : photoRequired ? (
+                  <p className="mt-1 text-[11px] text-amber-700">Required for {m.name}</p>
                 ) : null}
               </div>
-            )}
+              )
+            })()}
             {materialUsesPanelSerialSet(m.name) ? (
               <div className="mt-4">
                 <Label className="text-foreground">Panel photos (4)</Label>
@@ -735,12 +760,13 @@ export function InstallationMaterialLinesEditor({
                     const panelSavedDisplay =
                       materialPhotoDisplayUrls[`mat-${m.id}-panel-${panelIdx}`] ??
                       (panelTrimmed ? rewriteStorageUrl(panelTrimmed) : undefined)
+                    const hasPanelPhoto = !!m.panelPhotoFiles?.[panelIdx] || !!panelSavedDisplay
                     return (
                     <div
                       key={`${m.id}-panel-photo-${panelIdx}`}
                       className={cn(
                         "rounded-md border border-solar p-2",
-                        !m.panelPhotoFiles?.[panelIdx] && "border-amber-400 bg-amber-50/40"
+                        !hasPanelPhoto && "border-amber-400 bg-amber-50/40"
                       )}
                     >
                       <p className="mb-1 text-xs text-muted-foreground">Panel {panelIdx + 1} photo</p>
@@ -785,6 +811,8 @@ export function InstallationMaterialLinesEditor({
                       </div>
                       {m.panelPhotoFiles?.[panelIdx] ? (
                         <p className="mt-1 text-xs text-green-700">{m.panelPhotoFiles[panelIdx]?.name}</p>
+                      ) : panelSavedDisplay ? (
+                        <p className="mt-1 text-xs text-green-700">Saved photo attached</p>
                       ) : (
                         <p className="mt-1 text-[11px] text-amber-700">Required</p>
                       )}

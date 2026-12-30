@@ -34,6 +34,7 @@ export type InstallationListItem = Omit<Installation, 'materials' | 'photos'> & 
   surveyCircle?: string
   postInstallStage?: import('@/lib/installation-post-workflow').PostInstallStage
   dcrNumber?: string
+  pendingReason?: string
 }
 
 export type ListInstallationsParams = {

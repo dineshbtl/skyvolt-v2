@@ -47,6 +47,14 @@ const SUPERVISOR_CARDS = [
     primary: { label: "Manage blocks", href: "/assignments/blocks" },
     secondary: { label: "Assign locations", href: "/assignments/locations" },
   },
+  {
+    title: "Coordinators",
+    description:
+      "Create new Block / Village Supervisor (Coordinator) accounts, then assign village blocks and locations to them.",
+    icon: Users,
+    primary: { label: "Create coordinator", href: "/users/new?next=/assignments/blocks" },
+    secondary: { label: "View coordinators", href: "/users" },
+  },
 ] as const
 
 const COORDINATOR_CARDS = [

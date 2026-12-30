@@ -14,9 +14,11 @@ const SESSION_WAIT_MS = 8_000
 async function readAccessToken(): Promise<string | undefined> {
   const { getSupabaseBrowserClient } = await import("@/lib/supabase/client")
   const supabaseClient = getSupabaseBrowserClient()
-  let {
-    data: { session },
-  } = await supabaseClient.auth.getSession()
+  const sessionResult = await Promise.race([
+    supabaseClient.auth.getSession(),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), SESSION_WAIT_MS)),
+  ])
+  let session = sessionResult?.data?.session ?? null
 
   if (session?.expires_at) {
     const nowSeconds = Math.floor(Date.now() / 1000)

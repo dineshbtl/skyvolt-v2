@@ -119,6 +119,25 @@ export type QualityCheck = {
     completedByName?: string
     coordinatorId?: string
     coordinatorAlertedAt?: string
+    pendingReasons?: Partial<
+      Record<
+        "dcr_pending" | "portal_pending" | "otp_pending",
+        {
+          stage: "dcr_pending" | "portal_pending" | "otp_pending"
+          reason: string
+          createdAt: string
+          createdBy?: string
+          createdByName?: string
+        }
+      >
+    >
+    reasonHistory?: Array<{
+      stage: "dcr_pending" | "portal_pending" | "otp_pending"
+      reason: string
+      createdAt: string
+      createdBy?: string
+      createdByName?: string
+    }>
   }
 }
 

@@ -21,6 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { WarehouseModuleHeader } from "@/components/warehouse/warehouse-module-header"
+import { SupervisorStockReport } from "@/components/warehouse/supervisor-stock-report"
+import { useRole } from "@/contexts/role-context"
 import { getWarehouseStockBalances, listWarehouses } from "@/lib/supabase/warehouse"
 import {
   DEFAULT_WAREHOUSE_ID,
@@ -30,6 +32,17 @@ import {
 } from "@/lib/store/warehouse"
 
 export default function StockReportPage() {
+  const { role } = useRole()
+  const isFieldSupervisor = role === "supervisor" || role === "village_supervisor"
+
+  if (isFieldSupervisor) {
+    return <SupervisorStockReport />
+  }
+
+  return <WarehouseStockReportView />
+}
+
+function WarehouseStockReportView() {
   // Render with the seeded list immediately — no network wait for the dropdown.
   const [warehouses, setWarehouses] = useState<Warehouse[]>(DEFAULT_WAREHOUSES)
   const [warehouseId, setWarehouseId] = useState<string>(DEFAULT_WAREHOUSE_ID)

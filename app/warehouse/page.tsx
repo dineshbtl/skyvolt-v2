@@ -51,6 +51,13 @@ const SUPERVISOR_CARDS = [
     color: "bg-emerald-600",
   },
   {
+    title: "Stock Report",
+    description: "Combined material balance, serial numbers, and DC breakdown across all received dispatches",
+    icon: ClipboardList,
+    href: "/warehouse/stock-report",
+    color: "bg-teal-600",
+  },
+  {
     title: "Upload Excel Mapping",
     description: "Map received panel & inverter serials (plus non-serial material qty) to each site via Excel",
     icon: FileSpreadsheet,

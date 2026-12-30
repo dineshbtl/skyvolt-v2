@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, ChevronsUpDown, Layers, Plus, RefreshCw, Trash2, UserCheck, X } from "lucide-react"
+import { ArrowLeft, ChevronsUpDown, Layers, Plus, RefreshCw, Trash2, UserCheck, UserPlus, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -344,10 +344,18 @@ export default function VillageBlocksPage() {
             Group villages into named blocks and dispatch material directly to a block. If a Village Supervisor leaves, reassign the block in one click — all stock stays with the block.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
+            <Link href="/users/new?next=/assignments/blocks">
+              <UserPlus className="h-4 w-4 mr-1.5" />
+              Create Coordinator
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Create Block */}

@@ -30,7 +30,7 @@ import {
   type InstallationPhotoUrlInput,
 } from "@/lib/supabase/installation-photo-urls"
 import type { Material } from "@/lib/data/installations"
-import { materialUsesLengthInsteadOfSerial } from "@/lib/installation-material-options"
+import { materialUsesLengthInsteadOfSerial, materialUsesQuantity } from "@/lib/installation-material-options"
 import { parseStoredGps } from "@/lib/installation-photo-gps"
 import { InstallationDetailPageSkeleton } from "@/components/installations-loading-skeletons"
 import { formatSafeDate, formatSafeDateTime } from "@/lib/format-safe-date"
@@ -691,6 +691,8 @@ export default function InstallationDetailPage() {
                               </>
                             ) : materialUsesLengthInsteadOfSerial(material.name) ? (
                               <span>Length: {material.lengthMeters?.trim() || "—"} m</span>
+                            ) : materialUsesQuantity(material.name) ? (
+                              <span>Qty: {material.quantity ?? "—"}</span>
                             ) : (
                               <span>S/N: {singleSerial || "—"}</span>
                             )}
@@ -726,7 +728,9 @@ export default function InstallationDetailPage() {
                                 subtitle={
                                   materialUsesLengthInsteadOfSerial(material.name)
                                     ? `Length: ${material.lengthMeters?.trim() || "—"} m`
-                                    : `Serial: ${singleSerial || "—"}`
+                                    : materialUsesQuantity(material.name)
+                                      ? `Qty: ${material.quantity ?? "—"}`
+                                      : `Serial: ${singleSerial || "—"}`
                                 }
                                 src={
                                   photoDisplayUrls[`mat-${material.id}-evidence`] ??

@@ -1,5 +1,6 @@
 import {
   materialAllowsSerialOrBarcode,
+  materialRequiresSerial,
   materialUsesLengthInsteadOfSerial,
   materialUsesPanelSerialSet,
   materialUsesQuantity,
@@ -177,12 +178,51 @@ export function validateMaterialsList(
     if (materialUsesPanelSerialSet(m.name)) {
       return (m.panelBarcodes ?? []).map((b) => normalizeBarcode(b)).filter(Boolean)
     }
-    if (materialUsesQuantity(m.name)) return []
+    if (materialUsesQuantity(m.name) || materialUsesLengthInsteadOfSerial(m.name)) return []
     const one = normalizeBarcode(m.barcode)
     return one ? [one] : []
   })
   if (new Set(bcs).size !== bcs.length) {
     return "Materials step: duplicate barcode — each barcode must be unique (inverter line + all panel barcode slots)."
+  }
+  return null
+}
+
+/**
+ * Photo requirement check:
+ * - Solar PV Module (panels): all 4 panel photos required (new file or saved URL).
+ * - Inverter & Structure (Mounting Structure): 1 material photo required (new file or saved URL).
+ * - All remaining materials (cables/wires & qty items): photo is optional.
+ */
+export function validateRequiredMaterialPhotos(
+  materials: {
+    name: string
+    photoFile?: File | null
+    photo?: { url?: string } | null
+    panelPhotoFiles?: (File | null)[]
+    panelPhotos?: ({ url?: string } | null)[]
+  }[]
+): string | null {
+  for (const m of materials) {
+    const name = m.name.trim()
+    if (!name || !materialRequiresSerial(name)) continue
+
+    if (materialUsesPanelSerialSet(name)) {
+      for (let i = 0; i < 4; i++) {
+        const hasNew = !!m.panelPhotoFiles?.[i]
+        const hasSaved = typeof m.panelPhotos?.[i]?.url === 'string' && m.panelPhotos[i]!.url!.trim().length > 0
+        if (!hasNew && !hasSaved) {
+          return `${name} — panel ${i + 1}: photo is required (upload all 4 panel photos).`
+        }
+      }
+      continue
+    }
+
+    const hasNew = !!m.photoFile
+    const hasSaved = typeof m.photo?.url === 'string' && m.photo.url.trim().length > 0
+    if (!hasNew && !hasSaved) {
+      return `${name}: photo is required.`
+    }
   }
   return null
 }

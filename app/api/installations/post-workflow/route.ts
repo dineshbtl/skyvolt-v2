@@ -5,8 +5,13 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { syncInstallationActivityLogServer } from '@/lib/supabase/installations-server'
 import {
   extractPostInstallWorkflow,
+  getEffectivePostInstallStage,
+  getPostInstallStageMeta,
+  isReasonableStage,
   mergePostInstallWorkflowIntoQualityCheck,
   type PostInstallWorkflowAction,
+  type StageReason,
+  type StageReasonStage,
 } from '@/lib/installation-post-workflow'
 import type { Installation, InstallationActivityEvent } from '@/lib/store/installations'
 
@@ -22,6 +27,7 @@ const VALID_ACTIONS = new Set<PostInstallWorkflowAction>([
   'dcr_completed',
   'portal_updated',
   'otp_completed',
+  'add_reason',
 ])
 
 export async function POST(request: Request) {
@@ -38,11 +44,14 @@ export async function POST(request: Request) {
       installationId?: string
       action?: PostInstallWorkflowAction
       dcrNumber?: string
+      reason?: string
+      stage?: StageReasonStage
     }
 
     const installationId = String(body.installationId ?? '').trim()
     const action = body.action
     const dcrNumber = String(body.dcrNumber ?? '').trim()
+    const reasonText = String(body.reason ?? '').trim()
 
     if (!installationId || !action || !VALID_ACTIONS.has(action)) {
       return NextResponse.json(
@@ -54,6 +63,20 @@ export async function POST(request: Request) {
     if (action === 'dcr_completed' && !dcrNumber) {
       return NextResponse.json(
         { error: 'DCR number is required to mark DCR as completed.' },
+        { status: 400 },
+      )
+    }
+
+    if (action === 'add_reason' && !reasonText) {
+      return NextResponse.json(
+        { error: 'Please enter the reason why this stage is pending.' },
+        { status: 400 },
+      )
+    }
+
+    if (action === 'add_reason' && reasonText.length > 500) {
+      return NextResponse.json(
+        { error: 'Reason must be 500 characters or fewer.' },
         { status: 400 },
       )
     }
@@ -163,6 +186,40 @@ export async function POST(request: Request) {
       message = `Portal updated by ${actorName}. OTP pending.`
       eventAction = 'quality_checked'
       meta = { stage: 'otp_pending', dcrNumber: prevWf.dcrNumber }
+    } else if (action === 'add_reason') {
+      const effectiveStage = getEffectivePostInstallStage(current.status, current.quality_check)
+      const targetStage =
+        body.stage && isReasonableStage(body.stage)
+          ? body.stage
+          : isReasonableStage(effectiveStage)
+            ? effectiveStage
+            : null
+      if (!targetStage) {
+        return NextResponse.json(
+          { error: 'Pending reasons can only be added for DCR Pending, Portal Pending, or OTP Pending stages.' },
+          { status: 400 },
+        )
+      }
+      const reasonEntry: StageReason = {
+        stage: targetStage,
+        reason: reasonText,
+        createdAt: now,
+        createdBy: actor.userId,
+        createdByName: actorName,
+      }
+      const prevReasons = prevWf.pendingReasons ?? {}
+      const prevHistory = Array.isArray(prevWf.reasonHistory) ? prevWf.reasonHistory : []
+      updates.quality_check = mergePostInstallWorkflowIntoQualityCheck(current.quality_check, {
+        pendingReasons: {
+          ...prevReasons,
+          [targetStage]: reasonEntry,
+        },
+        reasonHistory: [...prevHistory, reasonEntry],
+      })
+      const stageLabel = getPostInstallStageMeta(targetStage).shortLabel
+      message = `${stageLabel} pending reason added by ${actorName}: ${reasonText}`
+      eventAction = 'quality_checked'
+      meta = { stage: targetStage, pendingReason: reasonText }
     } else if (action === 'otp_completed') {
       if (!prevWf.portalUpdatedAt && prevWf.stage !== 'otp_pending' && prevWf.stage !== 'all_done') {
         return NextResponse.json(

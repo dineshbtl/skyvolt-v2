@@ -5,6 +5,7 @@ import { resolveActorScope } from '@/lib/server/location-scope'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
   extractPostInstallWorkflow,
+  getActiveStageReason,
   getEffectivePostInstallStage,
   getPostInstallStageMeta,
   type PostInstallStage,
@@ -26,8 +27,27 @@ export type InstallationAlertItem = {
   stageLabel: string
   nextActionLabel?: string
   dcrNumber?: string
+  pendingReason?: string
+  pendingReasonBy?: string
+  pendingReasonAt?: string
   engineerName?: string
   createdAt: string
+}
+
+export type PostInstallStageCounts = {
+  awaitingCompletion: number
+  dcrPending: number
+  portalPending: number
+  otpPending: number
+  allDone: number
+}
+
+const EMPTY_STAGE_COUNTS: PostInstallStageCounts = {
+  awaitingCompletion: 0,
+  dcrPending: 0,
+  portalPending: 0,
+  otpPending: 0,
+  allDone: 0,
 }
 
 const STAGE_PRIORITY: Record<PostInstallStage, number> = {
@@ -43,7 +63,7 @@ export async function GET(request: Request) {
     const actor = await tryResolveAuthenticatedActor(request)
     if (!actor || !ALERT_ROLES.has(actor.role)) {
       return NextResponse.json(
-        { count: 0, pendingCount: 0, items: [] },
+        { count: 0, pendingCount: 0, stageCounts: EMPTY_STAGE_COUNTS, items: [] },
         { headers: { 'Cache-Control': 'private, no-store' } },
       )
     }
@@ -62,14 +82,14 @@ export async function GET(request: Request) {
         scopedSurveyIds = ((srvRows ?? []) as Array<{ id: string }>).map((r) => r.id).filter(Boolean)
         if (scopedSurveyIds.length === 0) {
           return NextResponse.json(
-            { count: 0, pendingCount: 0, items: [] },
+            { count: 0, pendingCount: 0, stageCounts: EMPTY_STAGE_COUNTS, items: [] },
             { headers: { 'Cache-Control': 'private, no-store' } },
           )
         }
       } else if (scope.mode === 'sections') {
         if (scope.sectionNames.length === 0) {
           return NextResponse.json(
-            { count: 0, pendingCount: 0, items: [] },
+            { count: 0, pendingCount: 0, stageCounts: EMPTY_STAGE_COUNTS, items: [] },
             { headers: { 'Cache-Control': 'private, no-store' } },
           )
         }
@@ -81,7 +101,7 @@ export async function GET(request: Request) {
         scopedSurveyIds = ((srvRows ?? []) as Array<{ id: string }>).map((r) => r.id).filter(Boolean)
         if (scopedSurveyIds.length === 0) {
           return NextResponse.json(
-            { count: 0, pendingCount: 0, items: [] },
+            { count: 0, pendingCount: 0, stageCounts: EMPTY_STAGE_COUNTS, items: [] },
             { headers: { 'Cache-Control': 'private, no-store' } },
           )
         }
@@ -93,7 +113,7 @@ export async function GET(request: Request) {
       .select('id, survey_id, customer_name, status, engineer_name, quality_check, created_at')
       .eq('project_id', ACTIVE_PROJECT_ID)
       .order('created_at', { ascending: false })
-      .limit(100)
+      .limit(1000)
 
     if (scopedSurveyIds) {
       query = query.in('survey_id', scopedSurveyIds)
@@ -102,6 +122,7 @@ export async function GET(request: Request) {
     const { data, error } = await query
     if (error) throw error
 
+    const stageCounts: PostInstallStageCounts = { ...EMPTY_STAGE_COUNTS }
     const items: InstallationAlertItem[] = []
     for (const row of (data ?? []) as Array<{
       id: string
@@ -113,9 +134,17 @@ export async function GET(request: Request) {
       created_at: string
     }>) {
       const stage = getEffectivePostInstallStage(row.status, row.quality_check)
-      if (stage === 'all_done') continue
+      if (stage === 'awaiting_completion') stageCounts.awaitingCompletion += 1
+      else if (stage === 'dcr_pending') stageCounts.dcrPending += 1
+      else if (stage === 'portal_pending') stageCounts.portalPending += 1
+      else if (stage === 'otp_pending') stageCounts.otpPending += 1
+      else if (stage === 'all_done') {
+        stageCounts.allDone += 1
+        continue
+      }
       const meta = getPostInstallStageMeta(stage)
       const wf = extractPostInstallWorkflow(row.quality_check)
+      const activeReason = getActiveStageReason(wf, stage)
       items.push({
         id: row.id,
         surveyId: row.survey_id ?? undefined,
@@ -125,6 +154,9 @@ export async function GET(request: Request) {
         stageLabel: meta.label,
         nextActionLabel: meta.nextActionLabel,
         dcrNumber: wf?.dcrNumber,
+        pendingReason: activeReason?.reason,
+        pendingReasonBy: activeReason?.createdByName,
+        pendingReasonAt: activeReason?.createdAt,
         engineerName: row.engineer_name ?? undefined,
         createdAt: row.created_at,
       })
@@ -137,9 +169,9 @@ export async function GET(request: Request) {
       return Date.parse(b.createdAt) - Date.parse(a.createdAt)
     })
 
-    const pendingCount = items.filter((i) => i.stage === 'awaiting_completion').length
+    const pendingCount = stageCounts.awaitingCompletion
     return NextResponse.json(
-      { count: items.length, pendingCount, items: items.slice(0, 30) },
+      { count: items.length, pendingCount, stageCounts, items: items.slice(0, 200) },
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch (error) {
