@@ -312,6 +312,7 @@ export default function SurveyDetailPage() {
   const { data: linkedInstallation, refetch: refetchLinkedInstallation } = useInstallationBySurveyId(id)
   const { data: linkedInspection } = useInspectionByInstallationId(linkedInstallation?.id ?? null)
   const rolePermissions = resolvePermissionsForRole(role)
+  const canEditSurvey = rolePermissions.includes("surveys.edit")
   const canManageInstallationFlow =
     canApproveSurveys ||
     rolePermissions.includes("create_installations") ||
@@ -578,12 +579,14 @@ export default function SurveyDetailPage() {
                   >
                     {survey.status}
                   </span>
-                  <Link href={`/surveys/${survey.id}/edit`}>
-                    <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
-                      <Pencil className="mr-2 h-4 w-4" />
-                      Edit
-                    </Button>
-                  </Link>
+                  {canEditSurvey ? (
+                    <Link href={`/surveys/${survey.id}/edit`}>
+                      <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit
+                      </Button>
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             </CardHeader>

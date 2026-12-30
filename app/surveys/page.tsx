@@ -29,7 +29,7 @@ import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from "@/components/ui/pagination"
 import { ListPageShell } from "@/components/list-page-shell"
 import { useRole } from "@/contexts/role-context"
-import { hasPermissionFromMap, modulePermission } from "@/lib/rbac"
+import { hasAnyPermissionFromMap, hasPermissionFromMap, modulePermission } from "@/lib/rbac"
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -55,6 +55,8 @@ export default function SurveysPage() {
   } = useSurveysPaginated({ pageSize: 20 })
   const { data: users = [] } = useUsers({ defer: true })
   const { role, permissionMap } = useRole()
+  const canCreate = hasAnyPermissionFromMap(role, ["surveys.create", "create_surveys"], permissionMap)
+  const canEdit = hasPermissionFromMap(role, modulePermission("surveys", "edit"), permissionMap)
   const canDelete = hasPermissionFromMap(role, modulePermission("surveys", "delete"), permissionMap)
   const [searchQuery, setSearchQuery] = useState("")
   const [view, setView] = useState<"table" | "cards">("table")
@@ -196,12 +198,14 @@ export default function SurveysPage() {
               </Button>
             </Link>
           ) : null}
-          <Link href="/surveys/new">
-            <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-              <Plus className="mr-2 h-4 w-4" />
-              New Survey
-            </Button>
-          </Link>
+          {canCreate ? (
+            <Link href="/surveys/new">
+              <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+                <Plus className="mr-2 h-4 w-4" />
+                New Survey
+              </Button>
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -446,10 +450,16 @@ export default function SurveysPage() {
                         </span>
                       </TableCell>
                       <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.12)]">
-                        <Link href={`/surveys/${s.id}/edit`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
-                          <Pencil className="mr-1 h-4 w-4" />
-                          Edit
-                        </Link>
+                        {canEdit ? (
+                          <Link href={`/surveys/${s.id}/edit`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
+                            <Pencil className="mr-1 h-4 w-4" />
+                            Edit
+                          </Link>
+                        ) : (
+                          <Link href={`/surveys/${s.id}`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
+                            View
+                          </Link>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
