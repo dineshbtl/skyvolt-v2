@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
@@ -29,7 +30,7 @@ interface ItemRow {
 }
 
 function newItemRow(): ItemRow {
-  return { id: crypto.randomUUID(), materialName: "", quantity: "", unit: "Nos", serialNos: "" }
+  return { id: safeRandomUUID(), materialName: "", quantity: "", unit: "Nos", serialNos: "" }
 }
 
 function parseSerialInput(input: string): string[] {
@@ -154,7 +155,7 @@ export default function EditDispatchPage() {
         setItems(
           dispatch.items.length > 0
             ? dispatch.items.map((item) => ({
-                id: crypto.randomUUID(),
+                id: safeRandomUUID(),
                 materialName: item.name,
                 quantity: String(item.qty),
                 unit: item.unit ?? "Nos",

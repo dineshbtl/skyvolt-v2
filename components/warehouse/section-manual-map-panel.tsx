@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -51,7 +52,7 @@ type DraftRow = {
 
 function newRow(): DraftRow {
   return {
-    id: crypto.randomUUID(),
+    id: safeRandomUUID(),
     name: "",
     qty: "1",
     unit: "Nos",

@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, MapPin, Package, Plus, Trash2, Truck } from "lucide-react"
@@ -34,7 +35,7 @@ type CustodyBalance = {
 
 type DraftRow = { id: string; name: string; qty: string; unit: string; serialNos: string }
 const newRow = (): DraftRow => ({
-  id: crypto.randomUUID(),
+  id: safeRandomUUID(),
   name: "",
   qty: "1",
   unit: "Nos",

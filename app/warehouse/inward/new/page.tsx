@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -40,7 +41,7 @@ interface InwardItemRow {
 }
 
 function newItemRow(): InwardItemRow {
-  const id = crypto.randomUUID()
+  const id = safeRandomUUID()
   return {
     id,
     materialName: "",
@@ -391,7 +392,7 @@ export default function NewInwardPage() {
       }
 
       const importedRows: InwardItemRow[] = parsed.items.map((it) => {
-        const id = crypto.randomUUID()
+        const id = safeRandomUUID()
         return {
           id,
           materialName: it.materialName,

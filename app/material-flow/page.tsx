@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import {
   Truck,
   CheckCircle2,
@@ -110,7 +111,7 @@ type SimpleLocation = { id: string; serviceNo: string; beneficiaryName: string; 
 
 type DraftItem = { id: string; name: string; qty: string; unit: string; serialNos: string }
 const newDraftItem = (): DraftItem => ({
-  id: crypto.randomUUID(),
+  id: safeRandomUUID(),
   name: "",
   qty: "1",
   unit: "Nos",

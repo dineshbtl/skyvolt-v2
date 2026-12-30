@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useFormDraft } from "@/lib/store/use-form-draft"
 import { DraftBanner } from "@/components/draft-banner"
@@ -72,7 +73,7 @@ interface ItemRow {
 }
 
 function newItemRow(): ItemRow {
-  return { id: crypto.randomUUID(), materialName: "", quantity: "", unit: "Nos", serialNos: "" }
+  return { id: safeRandomUUID(), materialName: "", quantity: "", unit: "Nos", serialNos: "" }
 }
 
 function parseSerialInput(input: string): string[] {
@@ -683,7 +684,7 @@ export default function NewDispatchPage() {
       }
 
       const importedRows: ItemRow[] = parsed.items.map((it) => ({
-        id: crypto.randomUUID(),
+        id: safeRandomUUID(),
         materialName: it.materialName,
         quantity: String(it.qty),
         unit: it.unit || "Nos",

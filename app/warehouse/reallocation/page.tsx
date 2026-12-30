@@ -1,6 +1,7 @@
 "use client"
 
 import { Suspense, useEffect, useMemo, useState } from "react"
+import { safeRandomUUID } from "@/lib/safe-uuid"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Loader2, Repeat2 } from "lucide-react"
@@ -52,7 +53,7 @@ interface AllocationRow {
 }
 
 function newAllocationRow(): AllocationRow {
-  return { id: crypto.randomUUID(), materialName: "", qty: "", unit: "Nos", serialsText: "" }
+  return { id: safeRandomUUID(), materialName: "", qty: "", unit: "Nos", serialsText: "" }
 }
 
 function ReallocationPageContent() {
