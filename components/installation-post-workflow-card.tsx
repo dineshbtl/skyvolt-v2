@@ -232,6 +232,144 @@ export function PendingReasonDialog({
   )
 }
 
+export async function runPostWorkflowAction({
+  installationId,
+  action,
+  dcrNumber,
+}: {
+  installationId: string
+  action: Exclude<PostInstallWorkflowAction, "add_reason">
+  dcrNumber?: string
+}): Promise<Installation | undefined> {
+  const headers = await Promise.race([
+    buildAuthHeaders(true),
+    new Promise<Record<string, string>>((_, reject) =>
+      setTimeout(() => reject(new Error("Session check timed out. Please refresh the page and try again.")), 10_000),
+    ),
+  ])
+  const res = await fetchWithTimeout(
+    "/api/installations/post-workflow",
+    {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        installationId,
+        action,
+        ...(dcrNumber ? { dcrNumber } : {}),
+      }),
+    },
+    20_000,
+  )
+  const json = (await res.json().catch(() => ({}))) as {
+    installation?: Installation
+    error?: string
+  }
+  if (!res.ok) {
+    throw new Error(json.error || "Failed to update workflow stage")
+  }
+  if (json.installation) {
+    try {
+      await offlineDB.putOne("installations", json.installation)
+    } catch {
+      // ignore cache errors
+    }
+  }
+  dispatchAlertsRefresh()
+  const successMessages: Record<Exclude<PostInstallWorkflowAction, "add_reason">, { title: string; description: string }> = {
+    mark_completed: {
+      title: "Installation marked completed",
+      description: "Ready to create DCR.",
+    },
+    dcr_completed: {
+      title: "DCR completed",
+      description: `DCR number ${dcrNumber ?? ""} saved. Pending in portal update.`,
+    },
+    portal_updated: {
+      title: "Portal updated",
+      description: "OTP is now pending for this house.",
+    },
+    otp_completed: {
+      title: "OTP completed",
+      description: "All done for this house.",
+    },
+  }
+  toast(successMessages[action])
+  return json.installation
+}
+
+export function DcrNumberDialog({
+  open,
+  onOpenChange,
+  installationId,
+  customerName,
+  initialDcrNumber,
+  busy,
+  onSubmit,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  installationId: string
+  customerName: string
+  initialDcrNumber?: string
+  busy: boolean
+  onSubmit: (dcrNumber: string) => Promise<void> | void
+}) {
+  const [dcrInput, setDcrInput] = useState(initialDcrNumber ?? "")
+  const [lastKey, setLastKey] = useState("")
+  const currentKey = `${open}:${installationId}:${initialDcrNumber ?? ""}`
+  if (open && currentKey !== lastKey) {
+    setLastKey(currentKey)
+    setDcrInput(initialDcrNumber ?? "")
+  } else if (!open && lastKey) {
+    setLastKey("")
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = dcrInput.trim()
+    if (!trimmed) {
+      toast({ title: "Enter DCR number", description: "DCR number is required.", variant: "destructive" })
+      return
+    }
+    await onSubmit(trimmed)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Enter DCR Number</DialogTitle>
+          <DialogDescription>
+            Record the DCR number for <strong>{customerName}</strong> ({installationId}). After saving, this house moves to <strong>Pending in Portal Update</strong>.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="dcr-number-input">DCR Number</Label>
+            <Input
+              id="dcr-number-input"
+              placeholder="e.g. DCR-2026-00123"
+              value={dcrInput}
+              onChange={(e) => setDcrInput(e.target.value)}
+              autoFocus
+              required
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !dcrInput.trim()} className="bg-blue-600 text-white hover:bg-blue-700">
+              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save DCR Number
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 const STEPS: Array<{
   key: PostInstallStage
   label: string
@@ -263,7 +401,6 @@ export function InstallationPostWorkflowCard({
 }) {
   const [busy, setBusy] = useState(false)
   const [dcrDialogOpen, setDcrDialogOpen] = useState(false)
-  const [dcrInput, setDcrInput] = useState("")
   const [reasonDialogOpen, setReasonDialogOpen] = useState(false)
   const [showReasonHistory, setShowReasonHistory] = useState(false)
 
@@ -279,60 +416,12 @@ export function InstallationPostWorkflowCard({
   const runAction = async (action: Exclude<PostInstallWorkflowAction, "add_reason">, dcrNumber?: string) => {
     setBusy(true)
     try {
-      const headers = await Promise.race([
-        buildAuthHeaders(true),
-        new Promise<Record<string, string>>((_, reject) =>
-          setTimeout(() => reject(new Error("Session check timed out. Please refresh the page and try again.")), 10_000),
-        ),
-      ])
-      const res = await fetchWithTimeout(
-        "/api/installations/post-workflow",
-        {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            installationId: installation.id,
-            action,
-            ...(dcrNumber ? { dcrNumber } : {}),
-          }),
-        },
-        20_000,
-      )
-      const json = (await res.json().catch(() => ({}))) as {
-        installation?: Installation
-        error?: string
-      }
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to update workflow stage")
-      }
-      if (json.installation) {
-        try {
-          await offlineDB.putOne("installations", json.installation)
-        } catch {
-          // ignore cache errors
-        }
-      }
-      dispatchAlertsRefresh()
+      await runPostWorkflowAction({
+        installationId: installation.id,
+        action,
+        dcrNumber,
+      })
       onUpdated()
-      const successMessages: Record<Exclude<PostInstallWorkflowAction, "add_reason">, { title: string; description: string }> = {
-        mark_completed: {
-          title: "Installation marked completed",
-          description: "Ready to create DCR.",
-        },
-        dcr_completed: {
-          title: "DCR completed",
-          description: `DCR number ${dcrNumber ?? ""} saved. Pending in portal update.`,
-        },
-        portal_updated: {
-          title: "Portal updated",
-          description: "OTP is now pending for this house.",
-        },
-        otp_completed: {
-          title: "OTP completed",
-          description: "All done for this house.",
-        },
-      }
-      toast(successMessages[action])
     } catch (err) {
       toast({
         title: "Could not update stage",
@@ -342,17 +431,6 @@ export function InstallationPostWorkflowCard({
     } finally {
       setBusy(false)
     }
-  }
-
-  const submitDcr = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmed = dcrInput.trim()
-    if (!trimmed) {
-      toast({ title: "Enter DCR number", description: "DCR number is required.", variant: "destructive" })
-      return
-    }
-    setDcrDialogOpen(false)
-    await runAction("dcr_completed", trimmed)
   }
 
   return (
@@ -480,10 +558,7 @@ export function InstallationPostWorkflowCard({
                   <Button
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      setDcrInput(wf?.dcrNumber ?? "")
-                      setDcrDialogOpen(true)
-                    }}
+                    onClick={() => setDcrDialogOpen(true)}
                     className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto"
                   >
                     {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ClipboardCheck className="mr-2 h-4 w-4" />}
@@ -563,37 +638,18 @@ export function InstallationPostWorkflowCard({
         </CardContent>
       </Card>
 
-      <Dialog open={dcrDialogOpen} onOpenChange={setDcrDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Enter DCR Number</DialogTitle>
-            <DialogDescription>
-              Record the DCR number for <strong>{installation.customerName}</strong> ({installation.id}). After saving, this house moves to <strong>Pending in Portal Update</strong>.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => void submitDcr(e)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="dcr-number-input">DCR Number</Label>
-              <Input
-                id="dcr-number-input"
-                placeholder="e.g. DCR-2026-00123"
-                value={dcrInput}
-                onChange={(e) => setDcrInput(e.target.value)}
-                autoFocus
-                required
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDcrDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={busy || !dcrInput.trim()} className="bg-blue-600 text-white hover:bg-blue-700">
-                Save DCR Number
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <DcrNumberDialog
+        open={dcrDialogOpen}
+        onOpenChange={setDcrDialogOpen}
+        installationId={installation.id}
+        customerName={installation.customerName}
+        initialDcrNumber={wf?.dcrNumber}
+        busy={busy}
+        onSubmit={async (trimmed) => {
+          setDcrDialogOpen(false)
+          await runAction("dcr_completed", trimmed)
+        }}
+      />
 
       {isReasonableStage(stage) ? (
         <PendingReasonDialog

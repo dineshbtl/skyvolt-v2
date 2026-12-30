@@ -39,12 +39,18 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { InstallationsInstallerPortfolio } from "@/components/installations-installer-portfolio"
 import { useInstallationWorkflowMode } from "@/lib/data/project-settings"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
+import { toast } from "@/hooks/use-toast"
 import {
   ALERTS_REFRESH_EVENT,
   getPostInstallStageMeta,
+  type PostInstallWorkflowAction,
   type StageReasonStage,
 } from "@/lib/installation-post-workflow"
-import { PendingReasonDialog } from "@/components/installation-post-workflow-card"
+import {
+  DcrNumberDialog,
+  PendingReasonDialog,
+  runPostWorkflowAction,
+} from "@/components/installation-post-workflow-card"
 import type { InstallationAlertItem, PostInstallStageCounts } from "@/app/api/installations/alerts/route"
 
 /**
@@ -100,6 +106,34 @@ export default function InstallationsPage() {
   const [stageLoading, setStageLoading] = useState(false)
   const [stageFilter, setStageFilter] = useState<StageReasonStage | null>(null)
   const [reasonDialogTarget, setReasonDialogTarget] = useState<InstallationAlertItem | null>(null)
+  const [dcrDialogTarget, setDcrDialogTarget] = useState<InstallationAlertItem | null>(null)
+  const [stageActionBusyId, setStageActionBusyId] = useState<string | null>(null)
+
+  const handleDirectStageAction = async (
+    item: InstallationAlertItem,
+    action: Exclude<PostInstallWorkflowAction, "add_reason">,
+    dcrNumber?: string,
+  ) => {
+    setStageActionBusyId(item.id)
+    try {
+      await runPostWorkflowAction({
+        installationId: item.id,
+        action,
+        dcrNumber,
+      })
+      setDcrDialogTarget(null)
+      await loadCoordinatorStageKpis()
+      setPage(page)
+    } catch (err) {
+      toast({
+        title: "Could not update stage",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setStageActionBusyId(null)
+    }
+  }
 
   const loadCoordinatorStageKpis = useCallback(async () => {
     if (!isCoordinatorView) return
@@ -454,18 +488,67 @@ export default function InstallationsPage() {
                               )}
                             </TableCell>
                             <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-2">
+                              <div className="flex flex-wrap items-center justify-end gap-2">
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
+                                  disabled={stageActionBusyId === item.id}
                                   onClick={() => setReasonDialogTarget(item)}
                                   className="rounded-lg border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100"
                                 >
                                   <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
                                   {item.pendingReason ? "Edit Reason" : "Excuse / Reason"}
                                 </Button>
-                                <Button asChild size="sm" className="rounded-lg bg-gradient-primary-button text-white hover:opacity-90">
+
+                                {item.stage === "dcr_pending" ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={stageActionBusyId === item.id}
+                                    onClick={() => setDcrDialogTarget(item)}
+                                    className="rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                                  >
+                                    {stageActionBusyId === item.id ? (
+                                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" />
+                                    )}
+                                    DCR Completed
+                                  </Button>
+                                ) : item.stage === "portal_pending" ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={stageActionBusyId === item.id}
+                                    onClick={() => void handleDirectStageAction(item, "portal_updated")}
+                                    className="rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+                                  >
+                                    {stageActionBusyId === item.id ? (
+                                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Globe className="mr-1.5 h-3.5 w-3.5" />
+                                    )}
+                                    Portal Updated
+                                  </Button>
+                                ) : item.stage === "otp_pending" ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={stageActionBusyId === item.id}
+                                    onClick={() => void handleDirectStageAction(item, "otp_completed")}
+                                    className="rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                                  >
+                                    {stageActionBusyId === item.id ? (
+                                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                                    )}
+                                    OTP Completed
+                                  </Button>
+                                ) : null}
+
+                                <Button asChild variant="outline" size="sm" className="rounded-lg">
                                   <Link href={`/installations/${item.id}`}>
                                     Open
                                   </Link>
@@ -862,6 +945,21 @@ export default function InstallationsPage() {
             </div>
           )}
           </CardContent>
+          {dcrDialogTarget ? (
+            <DcrNumberDialog
+              open={Boolean(dcrDialogTarget)}
+              onOpenChange={(open) => {
+                if (!open) setDcrDialogTarget(null)
+              }}
+              installationId={dcrDialogTarget.id}
+              customerName={dcrDialogTarget.customerName}
+              initialDcrNumber={dcrDialogTarget.dcrNumber}
+              busy={stageActionBusyId === dcrDialogTarget.id}
+              onSubmit={(dcrNumber) =>
+                handleDirectStageAction(dcrDialogTarget, "dcr_completed", dcrNumber)
+              }
+            />
+          ) : null}
           {reasonDialogTarget &&
           (reasonDialogTarget.stage === "dcr_pending" ||
             reasonDialogTarget.stage === "portal_pending" ||
