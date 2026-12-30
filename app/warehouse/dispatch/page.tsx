@@ -346,17 +346,74 @@ export default function DispatchListPage() {
         }
       />
 
-      {isSupervisor ? (
-        <>
+      {isSupervisor || isVillageSupervisor ? (
+        <div className="space-y-6">
+          {isVillageSupervisor && installerDispatches.length > 0 ? (
+            <Card className="border-border bg-card shadow-sm rounded-xl">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg">
+                  Issued Stock to Installers ({installerDispatches.length})
+                </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Legacy bulk/kit stock issued to installers — they select exact serials when raising an installation.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>DC No</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Installer</TableHead>
+                        <TableHead>Materials &amp; Serial Numbers</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {installerDispatches.map((d) => (
+                        <TableRow key={d.id}>
+                          <TableCell className="font-mono text-xs font-medium">{d.dcNumber}</TableCell>
+                          <TableCell className="text-xs">
+                            {d.dispatchDate
+                              ? new Date(d.dispatchDate).toLocaleDateString("en-IN", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                })
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="text-sm font-medium">{d.toLocation || "—"}</TableCell>
+                          <TableCell className="text-xs">
+                            {(d.items ?? []).map((it, idx) => (
+                              <div key={idx}>
+                                <strong>{it.name}</strong> × {it.qty}
+                                {it.serialNos?.length ? (
+                                  <span className="text-muted-foreground font-mono"> [{it.serialNos.join(", ")}]</span>
+                                ) : null}
+                              </div>
+                            ))}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card className="gap-0 overflow-hidden border-border bg-card py-0 shadow-sm rounded-xl">
             <CardHeader className="gap-3 border-b border-border bg-muted/20 px-4 py-4 sm:px-6">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                   <CardTitle className="text-lg">
-                    Allocated Sites {!loading && `(${groupedSites.length})`}
+                    {isVillageSupervisor ? "Mapped Sites" : "Allocated Sites"}{" "}
+                    {!loading && `(${groupedSites.length})`}
                   </CardTitle>
                   <p className="mt-0.5 text-sm text-muted-foreground">
-                    Click any site to view all mapped materials, add items, adjust quantities, or remove items (locked once installation is completed).
+                    {isVillageSupervisor
+                      ? "Click any site to view all panels, inverters, structures, and quantities mapped to that house."
+                      : "Click any site to view all mapped materials, add items, adjust quantities, or remove items (locked once installation is completed)."}
                   </p>
                 </div>
                 {groupedSites.length > 0 ? (
@@ -377,8 +434,16 @@ export default function DispatchListPage() {
                   {(
                     [
                       { id: "all", label: "All Sites", count: groupedSites.length },
-                      { id: "editable", label: "Editable", count: editableSiteCount },
-                      { id: "locked", label: "Installed · Locked", count: lockedSiteCount },
+                      {
+                        id: "editable",
+                        label: isVillageSupervisor ? "Allocated" : "Editable",
+                        count: editableSiteCount,
+                      },
+                      {
+                        id: "locked",
+                        label: isVillageSupervisor ? "Installed" : "Installed · Locked",
+                        count: lockedSiteCount,
+                      },
                     ] as const
                   ).map((tab) => {
                     const active = siteFilter === tab.id
@@ -421,9 +486,19 @@ export default function DispatchListPage() {
                   <div className="rounded-full bg-muted p-4 mb-4">
                     <Package className="h-10 w-10 text-muted-foreground" />
                   </div>
-                  <p className="text-base font-medium text-foreground mb-1">No site materials mapped yet</p>
+                  <p className="text-base font-medium text-foreground mb-1">
+                    {isVillageSupervisor
+                      ? "No materials mapped to your block's houses yet"
+                      : "No site materials mapped yet"}
+                  </p>
                   <p className="text-sm text-muted-foreground">
-                    Use <strong>Upload Excel Mapping</strong> or <strong>Manual Mapping</strong> above to assign your received inward stock to sites.
+                    {isVillageSupervisor ? (
+                      "Once your Section Supervisor uploads the Excel outward mapping, assigned panel and inverter serials will appear here automatically."
+                    ) : (
+                      <>
+                        Use <strong>Upload Excel Mapping</strong> or <strong>Manual Mapping</strong> above to assign your received inward stock to sites.
+                      </>
+                    )}
                   </p>
                 </div>
               ) : filteredGroupedSites.length === 0 ? (
@@ -516,11 +591,12 @@ export default function DispatchListPage() {
                           <TableCell className="text-right">
                             <Button
                               type="button"
-                              variant={site.installationCompleted ? "outline" : "default"}
+                              variant={site.installationCompleted || isVillageSupervisor ? "outline" : "default"}
                               size="sm"
                               className={cn(
                                 "rounded-lg",
                                 !site.installationCompleted &&
+                                  !isVillageSupervisor &&
                                   "bg-gradient-primary-button text-white hover:opacity-90",
                               )}
                               onClick={(ev) => {
@@ -528,7 +604,7 @@ export default function DispatchListPage() {
                                 setActiveSiteId(site.locationId)
                               }}
                             >
-                              {site.installationCompleted ? "View" : "View / Edit"}
+                              {site.installationCompleted || isVillageSupervisor ? "View" : "View / Edit"}
                               <ChevronRight className="ml-1 h-3.5 w-3.5" />
                             </Button>
                           </TableCell>
@@ -551,130 +627,6 @@ export default function DispatchListPage() {
             canEdit={isSupervisor}
             onChanged={() => load({ silent: true })}
           />
-        </>
-      ) : isVillageSupervisor ? (
-        <div className="space-y-6">
-        {installerDispatches.length > 0 ? (
-        <Card className="border-border bg-card shadow-sm rounded-xl">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg">
-              Issued Stock to Installers ({installerDispatches.length})
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Legacy bulk/kit stock issued to installers — they select exact serials when raising an installation.
-            </p>
-          </CardHeader>
-          <CardContent>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>DC No</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Installer</TableHead>
-                      <TableHead>Materials &amp; Serial Numbers</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {installerDispatches.map((d) => (
-                      <TableRow key={d.id}>
-                        <TableCell className="font-mono text-xs font-medium">{d.dcNumber}</TableCell>
-                        <TableCell className="text-xs">
-                          {d.dispatchDate
-                            ? new Date(d.dispatchDate).toLocaleDateString("en-IN", {
-                                day: "2-digit",
-                                month: "short",
-                                year: "numeric",
-                              })
-                            : "—"}
-                        </TableCell>
-                        <TableCell className="text-sm font-medium">{d.toLocation || "—"}</TableCell>
-                        <TableCell className="text-xs">
-                          {(d.items ?? []).map((it, idx) => (
-                            <div key={idx}>
-                              <strong>{it.name}</strong> × {it.qty}
-                              {it.serialNos?.length ? (
-                                <span className="text-muted-foreground font-mono"> [{it.serialNos.join(", ")}]</span>
-                              ) : null}
-                            </div>
-                          ))}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-          </CardContent>
-        </Card>
-        ) : null}
-
-        <Card className="border-border bg-card shadow-sm rounded-xl">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg">
-              Mapped Site Deliveries {!loading && `(${siteDeliveries.length})`}
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Panels, inverters, and quantities mapped to your block&apos;s houses by the Section Supervisor.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <div className="space-y-3">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-12 animate-pulse rounded-lg bg-muted" />
-                ))}
-              </div>
-            ) : siteDeliveries.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 text-center">
-                <div className="rounded-full bg-muted p-4 mb-4">
-                  <Package className="h-10 w-10 text-muted-foreground" />
-                </div>
-                <p className="text-base font-medium text-foreground mb-1">No materials mapped to your block&apos;s houses yet</p>
-                <p className="text-sm text-muted-foreground">
-                  Once your Section Supervisor uploads the Excel outward mapping, assigned panel and inverter serials will appear here automatically.
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Location / Service No</TableHead>
-                      <TableHead>Village</TableHead>
-                      <TableHead>Material</TableHead>
-                      <TableHead>Qty</TableHead>
-                      <TableHead>Serial Numbers</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {siteDeliveries.map((row) => (
-                      <TableRow key={row.id}>
-                        <TableCell>
-                          <div className="font-medium text-sm">{row.beneficiaryName ?? "—"}</div>
-                          <div className="font-mono text-xs text-muted-foreground">{row.serviceNo ?? "—"}</div>
-                        </TableCell>
-                        <TableCell className="text-sm">{row.villageName ?? "—"}</TableCell>
-                        <TableCell className="text-sm font-medium">{row.materialName}</TableCell>
-                        <TableCell className="text-sm">
-                          {row.qty} {row.unit ?? "Nos"}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {(row.serialNos ?? []).join(", ") || "—"}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={row.status === "installed" ? "default" : "secondary"}>
-                            {row.status}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
         </div>
       ) : (
         <Card className="border-border bg-card shadow-sm rounded-xl">

@@ -395,7 +395,7 @@ export function SiteAllocationsDialog({
                       variant="outline"
                       className="rounded-full border-blue-200 bg-blue-50 text-blue-700 font-medium"
                     >
-                      Editable
+                      {canEdit ? "Editable" : "Allocated"}
                     </Badge>
                   )}
                 </DialogTitle>
