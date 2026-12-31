@@ -2,9 +2,10 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed, resolveAuthenticatedActor } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { resolveActorScope } from "@/lib/server/location-scope"
 import { httpStatusFromError, messageFromError } from "@/lib/server/material-custody-db"
+import { getCoordinatorAssignmentMode } from "@/lib/server/project-settings"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function q(client: any): { from: (table: string) => any } {
@@ -29,7 +30,7 @@ type SurveyMini = {
  */
 export async function GET(request: Request) {
   try {
-    const actor = await resolveAuthenticatedActor(request)
+    const actor = await assertAnyPermission(request, ["assign_staff", "warehouse.view"])
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)
     const { searchParams } = new URL(request.url)
@@ -173,7 +174,13 @@ const BlockMutationSchema = z.discriminatedUnion("action", [
 
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor"])
+    const actor = await assertAnyPermission(request, ["assign_staff"])
+    if (actor.role === "village_supervisor" || actor.role === "installer") {
+      return NextResponse.json(
+        { error: "Forbidden: only section supervisors, managers, or admins can manage village blocks." },
+        { status: 403 },
+      )
+    }
     const body = BlockMutationSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)
@@ -230,6 +237,18 @@ export async function POST(request: Request) {
 
     // Restrict duplicates: block any site already assigned to a different block
     if (body.action === "upsert") {
+      if (vsId) {
+        const coordMode = await getCoordinatorAssignmentMode()
+        if (coordMode === "single") {
+          return NextResponse.json(
+            {
+              error:
+                "Single coordinator mode is enabled. Assign one coordinator for the entire section from Assignments instead of per block, or enable Multiple Coordinators in Settings.",
+            },
+            { status: 409 },
+          )
+        }
+      }
       const targetBlockNorm = body.blockName.trim().toLowerCase()
       const conflicts = matched.filter((srv) => {
         const existingBlock = String(srv.site_details?.villageBlock ?? "").trim()

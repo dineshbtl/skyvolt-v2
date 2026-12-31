@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import {
   installerToLocationTag,
   makeScopedId,
@@ -45,12 +45,13 @@ const BodySchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, [
-      "village_supervisor",
-      "supervisor",
-      "manager",
-      "admin",
-    ])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "installer" || actor.role === "store_manager") {
+      return NextResponse.json(
+        { error: "Forbidden: only coordinators, supervisors, managers, or admins can issue stock to installers." },
+        { status: 403 },
+      )
+    }
     const body = BodySchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
 

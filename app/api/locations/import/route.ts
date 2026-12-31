@@ -2,9 +2,10 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { makeScopedId } from "@/lib/server/location-scope"
 import { httpStatusFromError, messageFromError } from "@/lib/server/material-custody-db"
+import { getCoordinatorAssignmentMode } from "@/lib/server/project-settings"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function q(client: any): { from: (table: string) => any } {
@@ -40,7 +41,7 @@ const ImportRequestSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager"])
+    const actor = await assertAnyPermission(request, ["surveys.create", "create_surveys"])
     const body = ImportRequestSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
 
@@ -73,6 +74,53 @@ export async function POST(request: Request) {
     const surveyErrors: Array<{ serviceNo: string; reason: string }> = []
     const nowIso = new Date().toISOString()
 
+    // In Single Coordinator mode, newly imported rows automatically inherit a section's
+    // sole existing coordinator (only if that section has exactly 1 distinct coordinator).
+    const importedSections = [...new Set(body.rows.map((r) => r.sectionName.trim()).filter(Boolean))]
+    const singleCoordinatorBySection = new Map<
+      string,
+      { id: string; name: string; assignedBySupervisorId?: string }
+    >()
+    const coordMode = await getCoordinatorAssignmentMode()
+    if (coordMode === "single" && importedSections.length > 0) {
+      const { data: secSurveys } = await q(supabase)
+        .from("surveys")
+        .select("site_location, site_details")
+        .eq("project_id", ACTIVE_PROJECT_ID)
+        .in("site_location->>section", importedSections)
+        .limit(10000)
+      const coordsBySec = new Map<
+        string,
+        Map<string, { id: string; name: string; assignedBySupervisorId?: string }>
+      >()
+      for (const s of (secSurveys ?? []) as Array<{
+        site_location?: { section?: string | null } | null
+        site_details?: {
+          villageSupervisorId?: string | null
+          villageSupervisorName?: string | null
+          assignedBySupervisorId?: string | null
+        } | null
+      }>) {
+        const sec = String(s.site_location?.section ?? "").trim()
+        const vsId = String(s.site_details?.villageSupervisorId ?? "").trim()
+        if (!sec || !vsId) continue
+        const map = coordsBySec.get(sec) ?? new Map()
+        if (!map.has(vsId)) {
+          map.set(vsId, {
+            id: vsId,
+            name: String(s.site_details?.villageSupervisorName ?? "").trim() || vsId,
+            assignedBySupervisorId: s.site_details?.assignedBySupervisorId ?? undefined,
+          })
+        }
+        coordsBySec.set(sec, map)
+      }
+      for (const [sec, map] of coordsBySec.entries()) {
+        if (map.size === 1) {
+          singleCoordinatorBySection.set(sec, [...map.values()][0])
+        }
+      }
+    }
+
     for (const r of body.rows) {
       const serviceNo = r.serviceNo.trim()
       const sectionName = r.sectionName.trim()
@@ -104,6 +152,7 @@ export async function POST(request: Request) {
           },
         })
       } else {
+        const inheritedCoord = singleCoordinatorBySection.get(sectionName)
         toInsert.push({
           serviceNo,
           payload: {
@@ -129,6 +178,15 @@ export async function POST(request: Request) {
               supervisorSiteConditionStatus: "pending",
               supervisorReadyForEngineer: true,
               importedFromExcel: true,
+              ...(inheritedCoord
+                ? {
+                    villageSupervisorId: inheritedCoord.id,
+                    villageSupervisorName: inheritedCoord.name,
+                    ...(inheritedCoord.assignedBySupervisorId
+                      ? { assignedBySupervisorId: inheritedCoord.assignedBySupervisorId }
+                      : {}),
+                  }
+                : {}),
             },
             site_location: siteLocation,
             bank_details: { bankName: "", accountNo: "", ifsc: "" },

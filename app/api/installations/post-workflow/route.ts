@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { resolveAuthenticatedActor } from '@/lib/server/authz'
+import { assertAnyPermission } from '@/lib/server/authz'
 import { resolveActorScope } from '@/lib/server/location-scope'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { syncInstallationActivityLogServer } from '@/lib/supabase/installations-server'
@@ -32,7 +32,7 @@ const VALID_ACTIONS = new Set<PostInstallWorkflowAction>([
 
 export async function POST(request: Request) {
   try {
-    const actor = await resolveAuthenticatedActor(request)
+    const actor = await assertAnyPermission(request, ['installations.edit', 'update_installations'])
     if (!ALLOWED_ROLES.has(actor.role)) {
       return NextResponse.json(
         { error: 'Forbidden: only coordinator, section supervisor, manager, or admin can update post-installation workflow.' },

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { makeScopedId, resolveActorScope, sectionToLocationTag } from "@/lib/server/location-scope"
 import { assertItemsWithinBalance } from "@/lib/server/material-custody"
 import {
@@ -141,7 +141,13 @@ const PostSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor"])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "village_supervisor" || actor.role === "installer" || actor.role === "store_manager") {
+      return NextResponse.json(
+        { error: "Forbidden: only section supervisors, managers, or admins can modify site allocations." },
+        { status: 403 },
+      )
+    }
     const body = PostSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)
@@ -292,7 +298,13 @@ const PatchSchema = z.object({
  */
 export async function PATCH(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor"])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "village_supervisor" || actor.role === "installer" || actor.role === "store_manager") {
+      return NextResponse.json(
+        { error: "Forbidden: only section supervisors, managers, or admins can modify site allocations." },
+        { status: 403 },
+      )
+    }
     const body = PatchSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)
@@ -472,7 +484,13 @@ export async function PATCH(request: Request) {
  */
 export async function DELETE(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor"])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "village_supervisor" || actor.role === "installer" || actor.role === "store_manager") {
+      return NextResponse.json(
+        { error: "Forbidden: only section supervisors, managers, or admins can modify site allocations." },
+        { status: 403 },
+      )
+    }
     const url = new URL(request.url)
     let deliveryId = (url.searchParams.get("deliveryId") ?? "").trim()
     if (!deliveryId) {

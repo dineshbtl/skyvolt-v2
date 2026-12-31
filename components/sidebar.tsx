@@ -90,9 +90,7 @@ export function Sidebar() {
 
   const { isSelfService: hideAssignmentsNav } = useInstallationWorkflowMode()
   const accessibleRoutes = getAccessibleRoutes(role, permissionMap).filter(
-    (route) =>
-      !(hideAssignmentsNav && route.href === "/assignments") &&
-      !(role === "installer" && route.href === "/warehouse"),
+    (route) => !(hideAssignmentsNav && route.href === "/assignments"),
   )
   const canViewDashboard = hasPermissionFromMap(role, "dashboard.view", permissionMap)
   const canViewSettings = hasPermissionFromMap(role, "settings.view", permissionMap)

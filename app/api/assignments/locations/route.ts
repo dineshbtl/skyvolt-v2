@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { resolveActorScope } from "@/lib/server/location-scope"
 import { httpStatusFromError, messageFromError } from "@/lib/server/material-custody-db"
+import { getCoordinatorAssignmentMode } from "@/lib/server/project-settings"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function q(client: any): { from: (table: string) => any } {
@@ -11,7 +13,9 @@ function q(client: any): { from: (table: string) => any } {
 }
 
 const AssignLocationsSchema = z.object({
-  locationIds: z.array(z.string().min(1)).min(1).max(500),
+  locationIds: z.array(z.string().min(1)).max(500).optional(),
+  assignEntireSection: z.boolean().optional(),
+  sectionName: z.string().min(1).optional(),
   targetType: z.enum(["village_supervisor", "installer"]),
   targetUserId: z.string().min(1).nullable(),
 })
@@ -24,7 +28,7 @@ const AssignLocationsSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor", "village_supervisor"])
+    const actor = await assertAnyPermission(request, ["assign_staff"])
     const body = AssignLocationsSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)
@@ -61,19 +65,54 @@ export async function POST(request: Request) {
       targetName = tp.name ?? null
     }
 
-    const { data: surveys, error: srvErr } = await q(supabase)
-      .from("surveys")
-      .select("id, site_location, site_details")
-      .in("id", body.locationIds)
-    if (srvErr) throw srvErr
-
-    const rows = (surveys ?? []) as Array<{
+    const isEntireSection = body.assignEntireSection === true
+    let rows: Array<{
       id: string
       site_location?: { section?: string } | null
       site_details?: Record<string, unknown> | null
-    }>
-    if (rows.length === 0) {
-      return NextResponse.json({ error: "No matching surveys found." }, { status: 400 })
+    }> = []
+
+    if (isEntireSection) {
+      if (body.targetType !== "village_supervisor") {
+        return NextResponse.json(
+          { error: "Entire-section assignment is only supported for coordinators." },
+          { status: 400 },
+        )
+      }
+      const secName = (body.sectionName ?? "").trim()
+      if (!secName) {
+        return NextResponse.json({ error: "sectionName is required for entire-section assignment." }, { status: 400 })
+      }
+      if (scope.mode === "sections" && !scope.sectionNames.includes(secName)) {
+        return NextResponse.json(
+          { error: `Forbidden: you are not assigned to section "${secName}".` },
+          { status: 403 },
+        )
+      }
+      const { data: secSurveys, error: secErr } = await q(supabase)
+        .from("surveys")
+        .select("id, site_location, site_details")
+        .eq("project_id", ACTIVE_PROJECT_ID)
+        .eq("site_location->>section", secName)
+        .limit(10000)
+      if (secErr) throw secErr
+      rows = (secSurveys ?? []) as typeof rows
+      if (rows.length === 0) {
+        return NextResponse.json({ error: `No locations found in section "${secName}".` }, { status: 400 })
+      }
+    } else {
+      if (!body.locationIds || body.locationIds.length === 0) {
+        return NextResponse.json({ error: "Select at least one location to assign." }, { status: 400 })
+      }
+      const { data: surveys, error: srvErr } = await q(supabase)
+        .from("surveys")
+        .select("id, site_location, site_details")
+        .in("id", body.locationIds)
+      if (srvErr) throw srvErr
+      rows = (surveys ?? []) as typeof rows
+      if (rows.length === 0) {
+        return NextResponse.json({ error: "No matching surveys found." }, { status: 400 })
+      }
     }
 
     if (scope.mode === "sections") {
@@ -97,28 +136,66 @@ export async function POST(request: Request) {
       }
     }
 
-    let updated = 0
-    for (const row of rows) {
-      if (body.targetType === "village_supervisor") {
-        const nextDetails = {
-          ...(row.site_details && typeof row.site_details === "object" ? row.site_details : {}),
-          villageSupervisorId: body.targetUserId,
-          villageSupervisorName: targetName,
-          assignedBySupervisorId: actor.userId,
+    // Enforce Single Coordinator per section mode for subset assignments
+    if (!isEntireSection && body.targetType === "village_supervisor" && body.targetUserId) {
+      const coordMode = await getCoordinatorAssignmentMode()
+      if (coordMode === "single") {
+        const targetSections = [
+          ...new Set(rows.map((r) => String(r.site_location?.section ?? "").trim()).filter(Boolean)),
+        ]
+        for (const secName of targetSections) {
+          const { data: secRows } = await q(supabase)
+            .from("surveys")
+            .select("id, site_details")
+            .eq("project_id", ACTIVE_PROJECT_ID)
+            .eq("site_location->>section", secName)
+            .limit(10000)
+          const selectedIds = new Set(rows.map((r) => r.id))
+          const otherCoords = new Set<string>()
+          for (const sr of (secRows ?? []) as Array<{ id: string; site_details?: { villageSupervisorId?: string | null } | null }>) {
+            if (selectedIds.has(sr.id)) continue
+            const cid = String(sr.site_details?.villageSupervisorId ?? "").trim()
+            if (cid && cid !== body.targetUserId) otherCoords.add(cid)
+          }
+          if (otherCoords.size > 0) {
+            return NextResponse.json(
+              {
+                error: `Single coordinator mode is enabled for "${secName}". Use "Assign / Reassign Entire Section" to switch the whole section to one coordinator, or enable Multiple Coordinators in Settings.`,
+              },
+              { status: 409 },
+            )
+          }
         }
-        const { error: updErr } = await q(supabase)
-          .from("surveys")
-          .update({ site_details: nextDetails })
-          .eq("id", row.id)
-        if (updErr) throw updErr
-      } else {
-        const { error: updErr } = await q(supabase)
-          .from("surveys")
-          .update({ installer_id: body.targetUserId })
-          .eq("id", row.id)
-        if (updErr) throw updErr
       }
-      updated += 1
+    }
+
+    let updated = 0
+    for (let i = 0; i < rows.length; i += 25) {
+      const chunk = rows.slice(i, i + 25)
+      await Promise.all(
+        chunk.map(async (row) => {
+          if (body.targetType === "village_supervisor") {
+            const nextDetails = {
+              ...(row.site_details && typeof row.site_details === "object" ? row.site_details : {}),
+              villageSupervisorId: body.targetUserId,
+              villageSupervisorName: targetName,
+              assignedBySupervisorId: actor.userId,
+            }
+            const { error: updErr } = await q(supabase)
+              .from("surveys")
+              .update({ site_details: nextDetails })
+              .eq("id", row.id)
+            if (updErr) throw updErr
+          } else {
+            const { error: updErr } = await q(supabase)
+              .from("surveys")
+              .update({ installer_id: body.targetUserId })
+              .eq("id", row.id)
+            if (updErr) throw updErr
+          }
+          updated += 1
+        }),
+      )
     }
 
     return NextResponse.json({ ok: true, updated })

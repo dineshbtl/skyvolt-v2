@@ -1,7 +1,10 @@
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import {
+  DEFAULT_COORDINATOR_ASSIGNMENT_MODE,
   DEFAULT_INSTALLATION_WORKFLOW_MODE,
+  parseCoordinatorAssignmentMode,
   parseInstallationWorkflowMode,
+  type CoordinatorAssignmentMode,
   type InstallationWorkflowMode,
 } from "@/lib/installation-workflow"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
@@ -13,6 +16,7 @@ function q(client: any): { from: (table: string) => any } {
 
 export type ProjectSettings = {
   installationWorkflowMode?: InstallationWorkflowMode
+  coordinatorAssignmentMode?: CoordinatorAssignmentMode
 }
 
 type ProjectRow = {
@@ -23,6 +27,7 @@ type ProjectRow = {
 type SettingsCache = {
   settings: ProjectSettings
   installationWorkflowMode: InstallationWorkflowMode
+  coordinatorAssignmentMode: CoordinatorAssignmentMode
   expiresAt: number
 }
 
@@ -54,6 +59,14 @@ function workflowModeFromRow(row: ProjectRow | null): InstallationWorkflowMode {
   return parseInstallationWorkflowMode(fromAssignments)
 }
 
+function coordinatorModeFromRow(row: ProjectRow | null): CoordinatorAssignmentMode {
+  if (!row) return DEFAULT_COORDINATOR_ASSIGNMENT_MODE
+  const fromSettings = parseSettingsRow(row.settings).coordinatorAssignmentMode
+  if (fromSettings === "single" || fromSettings === "multiple") return fromSettings
+  const fromAssignments = parseAssignmentsRow(row.assignments).coordinatorAssignmentMode
+  return parseCoordinatorAssignmentMode(fromAssignments)
+}
+
 async function loadProjectRow(): Promise<ProjectRow | null> {
   const supabase = createSupabaseServerClient({ useServiceRole: true })
 
@@ -83,47 +96,57 @@ async function loadProjectRow(): Promise<ProjectRow | null> {
 
 async function loadProjectSettings(): Promise<ProjectSettings> {
   const row = await loadProjectRow()
-  return { installationWorkflowMode: workflowModeFromRow(row) }
+  return {
+    installationWorkflowMode: workflowModeFromRow(row),
+    coordinatorAssignmentMode: coordinatorModeFromRow(row),
+  }
+}
+
+async function ensureCache(): Promise<SettingsCache> {
+  const now = Date.now()
+  if (cache && cache.expiresAt > now) {
+    return cache
+  }
+  const settings = await loadProjectSettings()
+  const installationWorkflowMode = parseInstallationWorkflowMode(settings.installationWorkflowMode)
+  const coordinatorAssignmentMode = parseCoordinatorAssignmentMode(settings.coordinatorAssignmentMode)
+  cache = { settings, installationWorkflowMode, coordinatorAssignmentMode, expiresAt: now + TTL_MS }
+  return cache
 }
 
 export async function getProjectSettings(): Promise<ProjectSettings> {
-  const now = Date.now()
-  if (cache && cache.expiresAt > now) {
-    return cache.settings
-  }
-  const settings = await loadProjectSettings()
-  const installationWorkflowMode = parseInstallationWorkflowMode(settings.installationWorkflowMode)
-  cache = { settings, installationWorkflowMode, expiresAt: now + TTL_MS }
-  return settings
+  return (await ensureCache()).settings
 }
 
 export async function getInstallationWorkflowMode(): Promise<InstallationWorkflowMode> {
-  const now = Date.now()
-  if (cache && cache.expiresAt > now) {
-    return cache.installationWorkflowMode
-  }
-  const settings = await loadProjectSettings()
-  const installationWorkflowMode = parseInstallationWorkflowMode(settings.installationWorkflowMode)
-  cache = { settings, installationWorkflowMode, expiresAt: now + TTL_MS }
-  return installationWorkflowMode
+  return (await ensureCache()).installationWorkflowMode
+}
+
+export async function getCoordinatorAssignmentMode(): Promise<CoordinatorAssignmentMode> {
+  return (await ensureCache()).coordinatorAssignmentMode
 }
 
 export function invalidateProjectSettingsCache(): void {
   cache = null
 }
 
-export async function updateInstallationWorkflowMode(
-  mode: InstallationWorkflowMode,
-): Promise<ProjectSettings> {
+export async function updateProjectSettings(patch: ProjectSettings): Promise<ProjectSettings> {
   const supabase = createSupabaseServerClient({ useServiceRole: true })
   const row = await loadProjectRow()
+  const existingSettings = parseSettingsRow(row?.settings)
   const assignments = parseAssignmentsRow(row?.assignments)
+
   const nextSettings: ProjectSettings = {
-    installationWorkflowMode: mode,
+    ...existingSettings,
+    installationWorkflowMode:
+      patch.installationWorkflowMode ?? workflowModeFromRow(row),
+    coordinatorAssignmentMode:
+      patch.coordinatorAssignmentMode ?? coordinatorModeFromRow(row),
   }
   const nextAssignments = {
     ...assignments,
-    installationWorkflowMode: mode,
+    installationWorkflowMode: nextSettings.installationWorkflowMode,
+    coordinatorAssignmentMode: nextSettings.coordinatorAssignmentMode,
   }
 
   const withSettingsUpdate = await q(supabase)
@@ -149,4 +172,10 @@ export async function updateInstallationWorkflowMode(
 
   invalidateProjectSettingsCache()
   return nextSettings
+}
+
+export async function updateInstallationWorkflowMode(
+  mode: InstallationWorkflowMode,
+): Promise<ProjectSettings> {
+  return updateProjectSettings({ installationWorkflowMode: mode })
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import {
   makeScopedId,
   resolveActorScope,
@@ -44,12 +44,13 @@ const MapToLocationSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, [
-      "admin",
-      "manager",
-      "supervisor",
-      "village_supervisor",
-    ])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "store_manager" || actor.role === "installer") {
+      return NextResponse.json(
+        { error: "Forbidden: only supervisors, coordinators, managers, or admins can map material to sites." },
+        { status: 403 },
+      )
+    }
     const body = MapToLocationSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
 

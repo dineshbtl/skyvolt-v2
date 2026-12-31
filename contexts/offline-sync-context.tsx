@@ -251,7 +251,35 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
     if (syncing) return
     setSyncing(true)
     try {
-      const { synced, failed } = await drainSyncQueue()
+      const { synced, failed } = await drainSyncQueue({ includeFailed: true })
+      await refresh()
+      if (synced > 0) {
+        toast({
+          title: 'Synced to server',
+          description: `${synced} saved item${synced === 1 ? '' : 's'} uploaded.`,
+        })
+      }
+      if (failed > 0) {
+        toast({
+          title: 'Some items need attention',
+          description: 'Open sync status to retry failed uploads.',
+          variant: 'destructive',
+        })
+      }
+      void notifySyncComplete({ synced, failed })
+    } finally {
+      setSyncing(false)
+    }
+  }, [syncing, refresh])
+
+  /** Automatic background drain: only retries `pending` items so permanently failed ones don't spam toasts every minute. */
+  const autoRetryPending = useCallback(async () => {
+    if (syncing || !navigator.onLine) return
+    const items = await listPendingMutations()
+    if (!items.some((m) => m.status === 'pending')) return
+    setSyncing(true)
+    try {
+      const { synced, failed } = await drainSyncQueue({ includeFailed: false })
       await refresh()
       if (synced > 0) {
         toast({
@@ -372,13 +400,12 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
         }
       })()
     }
-    window.addEventListener('online', run)
-    document.addEventListener('visibilitychange', () => {
+    const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return
       void (async () => {
-        const pending = await countPendingMutations()
-        if (pending > 0) {
-          void syncNow()
+        const items = await listPendingMutations()
+        if (items.some((m) => m.status === 'pending')) {
+          void autoRetryPending()
           return
         }
         if (!(await isBootstrapComplete())) {
@@ -392,15 +419,18 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
           void runRouteWarm()
         }
       })()
-    })
+    }
+    window.addEventListener('online', run)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     const interval = window.setInterval(() => {
-      if (navigator.onLine && pendingCount > 0) void syncNow()
+      if (navigator.onLine && pendingCount > failedCount) void autoRetryPending()
     }, 60_000)
     return () => {
       window.removeEventListener('online', run)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       window.clearInterval(interval)
     }
-  }, [syncNow, pendingCount, refresh, runBackgroundRefresh, runRouteWarm, startInitialSync])
+  }, [autoRetryPending, pendingCount, failedCount, refresh, runBackgroundRefresh, runRouteWarm, startInitialSync])
 
   const routeWarmComplete = isRouteWarmComplete({
     warmed: routeWarmDone,

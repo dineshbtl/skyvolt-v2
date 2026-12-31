@@ -7,6 +7,7 @@ import {
 } from "@/lib/server/installer-assignment-kpi"
 import {
   EMPTY_INSTALLATIONS_KPI,
+  enrichKpiWithSurveyCounts,
   getInstallationsKpiForProject,
   type InstallationsKpiPayload,
 } from "@/lib/server/installations-kpi"
@@ -270,10 +271,16 @@ export async function GET(req: Request) {
           engineerProfileId: installerScopeProfileId,
           installerAssignedSurveyIds,
           installerListMode,
-        }).catch((err) => {
-          console.error("[installations/list] bundled KPI failed:", err)
-          return EMPTY_INSTALLATIONS_KPI
         })
+          .then((base) =>
+            installerScopeProfileId
+              ? base
+              : enrichKpiWithSurveyCounts(supabase, ACTIVE_PROJECT_ID, base, actor),
+          )
+          .catch((err) => {
+            console.error("[installations/list] bundled KPI failed:", err)
+            return EMPTY_INSTALLATIONS_KPI
+          })
       : Promise.resolve(null)
 
     const installerAssignmentKpiPromise =

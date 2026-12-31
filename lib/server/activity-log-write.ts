@@ -28,13 +28,26 @@ export async function appendActivityLogWithServiceRole(
 ): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sb = supabase as any
+  let actorName = input.actorName ?? null
+  if (!actorName && input.actorId) {
+    try {
+      const { data: prof } = await sb
+        .from("profiles")
+        .select("name")
+        .eq("id", input.actorId)
+        .maybeSingle()
+      if (prof?.name) actorName = String(prof.name)
+    } catch {
+      // keep null if lookup fails
+    }
+  }
   const row: Record<string, unknown> = {
     entity_type: input.entityType,
     entity_id: input.entityId,
     action: input.action,
     message: input.message,
     actor_id: input.actorId ?? null,
-    actor_name: input.actorName ?? null,
+    actor_name: actorName,
     meta: input.meta ?? null,
   }
   if (input.createdAt) row.created_at = input.createdAt

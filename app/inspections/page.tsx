@@ -12,8 +12,12 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { InspectionsListPageSkeleton } from "@/components/inspections-loading-skeletons"
 import { ListPageShell } from "@/components/list-page-shell"
+import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
 
 export default function InspectionsPage() {
+  const { role, permissionMap } = useRole()
+  const canEditInspection = hasAnyPermissionFromMap(role, ["inspections.edit", "perform_inspections"], permissionMap)
   const {
     data: items,
     total,
@@ -252,10 +256,16 @@ export default function InspectionsPage() {
                             {i.inspectorId ? getUserById(i.inspectorId)?.name ?? i.inspectorId : "—"}
                           </TableCell>
                           <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.12)]">
-                            <Link href={`/inspections/${i.id}/edit`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
-                              <Pencil className="mr-1 h-4 w-4" />
-                              Edit
-                            </Link>
+                            {canEditInspection ? (
+                              <Link href={`/inspections/${i.id}/edit`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
+                                <Pencil className="mr-1 h-4 w-4" />
+                                Edit
+                              </Link>
+                            ) : (
+                              <Link href={`/inspections/${i.id}`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
+                                View
+                              </Link>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))

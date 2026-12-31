@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { makeScopedId, sectionToLocationTag } from "@/lib/server/location-scope"
 import { validateDispatchInsertServer } from "@/lib/inventory/server-validate"
 import {
@@ -40,13 +40,13 @@ const DispatchToSectionSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, [
-      "admin",
-      "manager",
-      "store_manager",
-      "state_store_officer",
-      "district_store_incharge",
-    ])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "supervisor" || actor.role === "village_supervisor" || actor.role === "installer") {
+      return NextResponse.json(
+        { error: "Forbidden: only central store, manager, or admin can dispatch to sections." },
+        { status: 403 },
+      )
+    }
     const body = DispatchToSectionSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
 

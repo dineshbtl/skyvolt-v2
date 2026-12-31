@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "@/hooks/use-toast"
 import type { Role } from "@/lib/rbac"
-import { permissionLabel, roleLabel, ROLE_LABEL, ROLES_LIST } from "@/lib/rbac"
+import { hasAnyPermissionFromMap, permissionLabel, roleLabel, ROLE_LABEL, ROLES_LIST } from "@/lib/rbac"
 import { deleteUserAction, updateUserRoleAction } from "@/app/users/actions"
 import type { UserStatus } from "@/lib/store/users"
 import { useUsers } from "@/lib/data/hooks"
@@ -35,10 +35,14 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all")
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const { data: allUsers = [], loading, error, refetch } = useUsers()
-  const { role: actorRole, resolvePermissionsForRole } = useRole()
+  const { role: actorRole, permissionMap, resolvePermissionsForRole } = useRole()
   const isSupervisor = actorRole === "supervisor"
   const isVillageSupervisor = actorRole === "village_supervisor"
   const isFullUserAdmin = actorRole === "admin" || actorRole === "manager"
+  const canCreateUsers = hasAnyPermissionFromMap(actorRole, ["users.create", "manage_users"], permissionMap)
+  const canEditUsers = isFullUserAdmin && hasAnyPermissionFromMap(actorRole, ["users.edit", "manage_users"], permissionMap)
+  const canDeleteUsers = isFullUserAdmin && hasAnyPermissionFromMap(actorRole, ["users.delete", "manage_users"], permissionMap)
+  const canAssignStaff = hasAnyPermissionFromMap(actorRole, ["assign_staff"], permissionMap)
   const scopedRoleFilter: Role | null = isSupervisor
     ? "village_supervisor"
     : isVillageSupervisor
@@ -115,25 +119,27 @@ export default function UsersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isSupervisor ? (
+          {isSupervisor && canAssignStaff ? (
             <Link href="/assignments/blocks">
               <Button variant="outline" className="rounded-xl">
                 Assign Blocks
               </Button>
             </Link>
-          ) : isVillageSupervisor ? (
+          ) : isVillageSupervisor && canAssignStaff ? (
             <Link href="/assignments/locations">
               <Button variant="outline" className="rounded-xl">
                 Assign Locations
               </Button>
             </Link>
           ) : null}
-          <Link href={isSupervisor ? "/users/new?next=/assignments/blocks" : isVillageSupervisor ? "/users/new?next=/assignments/locations" : "/users/new"}>
-            <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-              <Plus className="mr-2 h-4 w-4" />
-              {isSupervisor ? "Create Coordinator" : isVillageSupervisor ? "Create Installer" : "Create User"}
-            </Button>
-          </Link>
+          {canCreateUsers ? (
+            <Link href={isSupervisor ? "/users/new?next=/assignments/blocks" : isVillageSupervisor ? "/users/new?next=/assignments/locations" : "/users/new"}>
+              <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+                <Plus className="mr-2 h-4 w-4" />
+                {isSupervisor ? "Create Coordinator" : isVillageSupervisor ? "Create Installer" : "Create User"}
+              </Button>
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -214,7 +220,7 @@ export default function UsersPage() {
                   </TableCell>
                   <TableCell className="min-w-[220px]">{u.email}</TableCell>
                   <TableCell className="min-w-[200px]">
-                    {isFullUserAdmin ? (
+                    {canEditUsers ? (
                       <Select value={u.role} onValueChange={(v) => onRoleChange(u.id, v as Role)}>
                         <SelectTrigger className="w-full">
                           <SelectValue />
@@ -278,7 +284,7 @@ export default function UsersPage() {
                           <Eye className="h-4 w-4" />
                         </Button>
                       </Link>
-                      {isFullUserAdmin ? (
+                      {canEditUsers ? (
                         <>
                           <Link href={`/users/${u.id}/edit`}>
                             <Button variant="ghost" size="sm" className="text-foreground hover:bg-accent">
@@ -290,15 +296,17 @@ export default function UsersPage() {
                               <KeyRound className="h-4 w-4" />
                             </Button>
                           </Link>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onDeleteClick({ id: u.id, name: u.name })}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
                         </>
+                      ) : null}
+                      {canDeleteUsers ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onDeleteClick({ id: u.id, name: u.name })}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       ) : null}
                     </div>
                   </TableCell>

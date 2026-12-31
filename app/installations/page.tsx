@@ -66,6 +66,11 @@ export default function InstallationsPage() {
     INSTALLATIONS_CREATE_PERMISSIONS,
     permissionMap,
   )
+  const canEditInstallation = hasAnyPermissionFromMap(
+    effectiveRole,
+    ["installations.edit", "update_installations"],
+    permissionMap,
+  )
   const isInstaller = roleReady && effectiveRole === "installer"
   const { isSelfService: installerSelfService } = useInstallationWorkflowMode()
   const {
@@ -273,46 +278,59 @@ export default function InstallationsPage() {
           {([
             {
               id: "",
-              label: "Total installations",
-              value: kpi.total,
-              caption: `Project ${ACTIVE_PROJECT_ID}`,
+              label: "Total surveys",
+              value: kpi.totalSurveys ?? kpi.total,
+              caption:
+                effectiveRole === "supervisor"
+                  ? "In your section(s)"
+                  : effectiveRole === "village_supervisor"
+                    ? "Assigned to you"
+                    : `Project ${ACTIVE_PROJECT_ID}`,
               icon: TrendingUp,
+              filterable: true,
             },
             {
-              id: "pending",
+              id: "__not_raised__",
               label: "Pending",
-              value: pending,
-              caption: "Not started",
+              value: kpi.notRaised ?? pending,
+              caption: "Installation not raised",
               icon: Clock,
+              filterable: false,
             },
             {
               id: "in_progress",
               label: "In progress",
-              value: inProgress,
-              caption: "Active work",
+              value: kpi.raisedNotCompleted ?? (inProgress + pending),
+              caption: "Raised, not completed",
               icon: Play,
+              filterable: true,
             },
             {
               id: "completed",
               label: "Completed",
-              value: completed,
+              value: kpi.completedSurveys ?? completed,
               caption:
                 inspectionPending > 0
                   ? `${inspectionPending} awaiting inspection`
                   : "Marked complete",
               icon: CheckCircle,
+              filterable: true,
             },
           ] as const).map((tile) => {
             const Icon = tile.icon
-            const active = statusFilter === tile.id
+            const active = tile.filterable && statusFilter === tile.id
             return (
               <button
                 key={tile.label}
                 type="button"
-                onClick={() => setStatusFilter(tile.id)}
+                onClick={() => {
+                  if (tile.filterable) setStatusFilter(tile.id)
+                }}
                 aria-pressed={active}
                 disabled={kpiLoading}
-                className={`w-[260px] shrink-0 rounded-xl bg-gradient-dark-green p-5 text-left shadow-lg transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-80 sm:w-auto sm:shrink ${
+                className={`w-[260px] shrink-0 rounded-xl bg-gradient-dark-green p-5 text-left shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-80 sm:w-auto sm:shrink ${
+                  tile.filterable ? "hover:brightness-110" : "cursor-default"
+                } ${
                   active ? "ring-2 ring-amber-300 ring-offset-2 ring-offset-background" : ""
                 }`}
               >
@@ -880,14 +898,24 @@ export default function InstallationsPage() {
                           <TableCell>{i.startedAt ? new Date(i.startedAt).toLocaleDateString() : "—"}</TableCell>
                           <TableCell>{i.completedAt ? new Date(i.completedAt).toLocaleDateString() : "—"}</TableCell>
                           <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.12)]">
-                            <Link
-                              href={`/installations/${i.id}/edit`}
-                              onClick={() => prefetchInstallationEditPath(i.id)}
-                              className="inline-flex min-h-9 items-center text-sm underline underline-offset-4"
-                            >
-                              <Pencil className="mr-1 h-4 w-4" />
-                              Edit
-                            </Link>
+                            {canEditInstallation ? (
+                              <Link
+                                href={`/installations/${i.id}/edit`}
+                                onClick={() => prefetchInstallationEditPath(i.id)}
+                                className="inline-flex min-h-9 items-center text-sm underline underline-offset-4"
+                              >
+                                <Pencil className="mr-1 h-4 w-4" />
+                                Edit
+                              </Link>
+                            ) : (
+                              <Link
+                                href={`/installations/${i.id}`}
+                                onClick={() => prefetchInstallationPaths(i.id)}
+                                className="inline-flex min-h-9 items-center text-sm underline underline-offset-4"
+                              >
+                                View
+                              </Link>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))

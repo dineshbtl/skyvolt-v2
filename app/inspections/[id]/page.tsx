@@ -19,6 +19,7 @@ import { WorkflowSummarySection } from "@/components/workflow-summary-section"
 import { parseStoredGps } from "@/lib/installation-photo-gps"
 import { formatSafeDateTime } from "@/lib/format-safe-date"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
 
 import { InspectionDetailPageSkeleton } from "@/components/inspections-loading-skeletons"
 
@@ -26,7 +27,13 @@ export default function InspectionDetailPage() {
   const router = useRouter()
   const params = useParams<{ id: string }>()
   const id = params?.id
-  const { role, currentUser } = useRole()
+  const { role, currentUser, permissionMap } = useRole()
+  const effectiveRole = currentUser?.role ?? role
+  const canEditInspection = hasAnyPermissionFromMap(
+    effectiveRole,
+    ["inspections.edit", "perform_inspections"],
+    permissionMap,
+  )
   const [govRemarks, setGovRemarks] = useState("")
   const [inspection, setInspection] = useState<any>(null)
   const [installation, setInstallation] = useState<any>(null)
@@ -259,14 +266,16 @@ export default function InspectionDetailPage() {
                   {inspection.status}
                 </span>
               </div>
-              <div className="mt-4 flex justify-end">
-                <Link href={`/inspections/${inspection.id}/edit`}>
-                  <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
-                    <Pencil className="mr-2 h-4 w-4" />
-                    Edit
-                  </Button>
-                </Link>
-              </div>
+              {canEditInspection ? (
+                <div className="mt-4 flex justify-end">
+                  <Link href={`/inspections/${inspection.id}/edit`}>
+                    <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
+                      <Pencil className="mr-2 h-4 w-4" />
+                      Edit
+                    </Button>
+                  </Link>
+                </div>
+              ) : null}
             </CardHeader>
           </Card>
 

@@ -24,6 +24,8 @@ export const INSTALLATIONS_CREATE_PERMISSIONS: Permission[] = ['installations.cr
 
 export interface RouteConfig {
   href: string
+  /** Optional regex for dynamic routes (checked before prefix matching in canAccessRoute) */
+  pattern?: RegExp
   label: string
   icon: string
   moduleKey?: ModuleKey
@@ -42,27 +44,39 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     href: '/locations/import',
     label: 'Import Locations',
     icon: 'MapPin',
-    allowedRoles: ['admin', 'manager'],
+    moduleKey: 'surveys',
+    anyOf: ['surveys.create', 'create_surveys'],
     includeInSidebar: false,
   },
   {
     href: '/locations',
     label: 'Locations',
     icon: 'MapPin',
-    allowedRoles: ['admin', 'manager', 'store_manager', 'supervisor', 'village_supervisor'],
+    moduleKey: 'surveys',
+    permission: 'surveys.view',
     includeInSidebar: false,
   },
   {
     href: '/assignments/sections',
     label: 'Section Assignments',
     icon: 'UserCog',
-    allowedRoles: ['admin', 'manager'],
+    moduleKey: 'projects',
+    anyOf: ['manage_projects'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/assignments/coordinators',
+    label: 'Section Coordinators',
+    icon: 'UserCog',
+    permission: 'assign_staff',
+    allowedRoles: ['admin', 'manager', 'supervisor'],
     includeInSidebar: false,
   },
   {
     href: '/assignments/blocks',
     label: 'Village Blocks',
     icon: 'UserCog',
+    permission: 'assign_staff',
     allowedRoles: ['admin', 'manager', 'supervisor'],
     includeInSidebar: false,
   },
@@ -70,14 +84,15 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     href: '/assignments/locations',
     label: 'Location Assignments',
     icon: 'UserCog',
-    allowedRoles: ['admin', 'manager', 'supervisor', 'village_supervisor'],
+    permission: 'assign_staff',
     includeInSidebar: false,
   },
   {
     href: '/material-flow',
     label: 'Serial Tracking',
     icon: 'Truck',
-    allowedRoles: ['admin', 'manager', 'store_manager', 'supervisor', 'village_supervisor'],
+    moduleKey: 'warehouse',
+    permission: 'warehouse.view',
     includeInSidebar: false,
   },
   {
@@ -85,6 +100,52 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     label: 'Assignments',
     icon: 'UserCog',
     permission: 'assign_staff',
+  },
+  // Dynamic edit flows must appear before parent paths — first match wins in canAccessRoute.
+  {
+    href: '/installations/[id]/edit',
+    pattern: /^\/installations\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Installation',
+    icon: 'Zap',
+    moduleKey: 'installations',
+    anyOf: ['installations.edit', 'update_installations'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/surveys/[id]/edit',
+    pattern: /^\/surveys\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Survey',
+    icon: 'FileText',
+    moduleKey: 'surveys',
+    permission: 'surveys.edit',
+    includeInSidebar: false,
+  },
+  {
+    href: '/users/[id]/edit',
+    pattern: /^\/users\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit User',
+    icon: 'Users',
+    moduleKey: 'users',
+    anyOf: ['users.edit', 'manage_users'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/projects/[id]/edit',
+    pattern: /^\/projects\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Project',
+    icon: 'FolderOpen',
+    moduleKey: 'projects',
+    anyOf: ['projects.edit', 'manage_projects'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/inspections/[id]/edit',
+    pattern: /^\/inspections\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Inspection',
+    icon: 'CheckCircle',
+    moduleKey: 'inspections',
+    anyOf: ['inspections.edit', 'perform_inspections'],
+    includeInSidebar: false,
   },
   // Create flows must appear before parent paths — first match wins in canAccessRoute.
   {
@@ -128,6 +189,15 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     includeInSidebar: false,
   },
   {
+    href: '/warehouse/inward/[id]/edit',
+    pattern: /^\/warehouse\/inward\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Inward',
+    icon: 'Package',
+    moduleKey: 'warehouse',
+    permission: 'warehouse.edit',
+    includeInSidebar: false,
+  },
+  {
     href: '/warehouse/inward/new',
     label: 'New Inward',
     icon: 'Package',
@@ -139,7 +209,17 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     href: '/warehouse/dispatch/excel',
     label: 'Excel Material Mapping',
     icon: 'Package',
-    allowedRoles: ['admin', 'manager', 'supervisor'],
+    moduleKey: 'warehouse',
+    permission: 'warehouse.create',
+    includeInSidebar: false,
+  },
+  {
+    href: '/warehouse/dispatch/[id]/edit',
+    pattern: /^\/warehouse\/dispatch\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Dispatch',
+    icon: 'Package',
+    moduleKey: 'warehouse',
+    permission: 'warehouse.edit',
     includeInSidebar: false,
   },
   {
@@ -151,11 +231,37 @@ export const ROUTE_CONFIG: RouteConfig[] = [
     includeInSidebar: false,
   },
   {
+    href: '/warehouse/returns/[id]/edit',
+    pattern: /^\/warehouse\/returns\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Return',
+    icon: 'Package',
+    moduleKey: 'warehouse',
+    permission: 'warehouse.edit',
+    includeInSidebar: false,
+  },
+  {
     href: '/warehouse/returns/new',
     label: 'New Return',
     icon: 'Package',
     moduleKey: 'warehouse',
     anyOf: ['warehouse.create'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/warehouse/supplier-returns/new',
+    label: 'New Supplier Return',
+    icon: 'Package',
+    moduleKey: 'warehouse',
+    anyOf: ['warehouse.create'],
+    includeInSidebar: false,
+  },
+  {
+    href: '/warehouse/reallocation/allocations/[id]/edit',
+    pattern: /^\/warehouse\/reallocation\/allocations\/[^/]+\/edit(?:\/|$)/,
+    label: 'Edit Allocation',
+    icon: 'Package',
+    moduleKey: 'warehouse',
+    permission: 'warehouse.edit',
     includeInSidebar: false,
   },
   {
@@ -192,9 +298,11 @@ export function canAccessRoute(
   permissionMap: Record<Role, Permission[]> | null = null,
 ): boolean {
   
-  // Check route config
-  const route = ROUTE_CONFIG.find(r => href.startsWith(r.href) || href === r.href)
-  const generalRoute = GENERAL_ROUTES.find((r) => href.startsWith(r.href) || href === r.href)
+  // Check route config (pattern-matched dynamic routes first, then prefix match)
+  const matchesRoute = (r: RouteConfig) =>
+    r.pattern ? r.pattern.test(href) : href.startsWith(r.href) || href === r.href
+  const route = ROUTE_CONFIG.find(matchesRoute)
+  const generalRoute = GENERAL_ROUTES.find(matchesRoute)
   const targetRoute = route ?? generalRoute
   if (!targetRoute) return false // Deny unknown app routes by default
 

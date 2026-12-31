@@ -2,7 +2,10 @@ import { NextResponse } from "next/server"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { isSelfServiceInstallationMode } from "@/lib/installation-workflow"
 import { tryResolveAuthenticatedActor } from "@/lib/server/authz"
-import { getInstallationsKpiForProject } from "@/lib/server/installations-kpi"
+import {
+  enrichKpiWithSurveyCounts,
+  getInstallationsKpiForProject,
+} from "@/lib/server/installations-kpi"
 import { getInstallationWorkflowMode } from "@/lib/server/project-settings"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -37,11 +40,15 @@ export async function GET(req: Request) {
         .slice(0, INSTALLER_ASSIGNED_SURVEY_CAP)
     }
 
-    const kpi = await getInstallationsKpiForProject(supabase, ACTIVE_PROJECT_ID, {
+    const baseKpi = await getInstallationsKpiForProject(supabase, ACTIVE_PROJECT_ID, {
       engineerProfileId: installerScopeProfileId,
       installerAssignedSurveyIds,
       installerListMode: installerSelfService ? "own_installations" : "assigned_surveys",
     })
+
+    const kpi = installerScopeProfileId
+      ? baseKpi
+      : await enrichKpiWithSurveyCounts(supabase, ACTIVE_PROJECT_ID, baseKpi, actor)
 
     return NextResponse.json(kpi, {
       headers: {

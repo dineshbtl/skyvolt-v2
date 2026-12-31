@@ -18,6 +18,9 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useInstallationWorkflowMode } from "@/lib/data/project-settings"
 import { useInstallerPortfolioKpi, useInstallationsPaginated, useSurveysPaginated } from "@/lib/data/hooks"
+import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
+import { INSTALLATIONS_CREATE_PERMISSIONS } from "@/lib/route-permissions"
 import {
   SURVEYS_INSTALLATION_FILTER_IN_PROGRESS,
   SURVEYS_INSTALLATION_FILTER_NONE,
@@ -60,6 +63,13 @@ function installationStatusToKpiFilter(value: string): KpiFilterId {
 }
 
 function InstallerAssignedPortfolio({ installerProfileId }: { installerProfileId: string }) {
+  const { role, currentUser, permissionMap } = useRole()
+  const effectiveRole = currentUser?.role ?? role
+  const canCreateInstallation = hasAnyPermissionFromMap(
+    effectiveRole,
+    INSTALLATIONS_CREATE_PERMISSIONS,
+    permissionMap,
+  )
   const { kpi, kpiLoading } = useInstallerPortfolioKpi()
   const {
     data: surveys,
@@ -205,12 +215,14 @@ function InstallerAssignedPortfolio({ installerProfileId }: { installerProfileId
                               onClick={() => prefetchInstallationPaths(row.installationId!)}
                             >View</Link>
                           </Button>
-                        ) : (
+                        ) : canCreateInstallation ? (
                           <Button variant="outline" size="sm" asChild className="rounded-lg">
                             <Link href={`/installations/new?surveyId=${encodeURIComponent(row.id)}`}>
                               Start installation
                             </Link>
                           </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No create access</span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -227,6 +239,13 @@ function InstallerAssignedPortfolio({ installerProfileId }: { installerProfileId
 }
 
 function InstallerOwnInstallationsPortfolio() {
+  const { role, currentUser, permissionMap } = useRole()
+  const effectiveRole = currentUser?.role ?? role
+  const canEditInstallation = hasAnyPermissionFromMap(
+    effectiveRole,
+    ["installations.edit", "update_installations"],
+    permissionMap,
+  )
   const {
     data: items,
     total,
@@ -344,7 +363,9 @@ function InstallerOwnInstallationsPortfolio() {
                               View
                             </Link>
                           </Button>
-                          {row.status !== "completed" && row.status !== "inspection_pending" ? (
+                          {canEditInstallation &&
+                          row.status !== "completed" &&
+                          row.status !== "inspection_pending" ? (
                             <Button variant="outline" size="sm" asChild className="rounded-lg">
                               <Link
                                 href={`/installations/${row.id}/edit`}

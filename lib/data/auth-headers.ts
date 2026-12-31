@@ -8,8 +8,10 @@
  * refresh token is still valid.
  */
 const REFRESH_SKEW_SECONDS = 120
-const REFRESH_TIMEOUT_MS = 8_000
-const SESSION_WAIT_MS = 8_000
+// Slightly above supabase client fetchWithTimeout (15s) so we don't abandon an
+// in-flight auth lock call and immediately pile another refreshSession() onto it.
+const REFRESH_TIMEOUT_MS = 16_000
+const SESSION_WAIT_MS = 16_000
 
 async function readAccessToken(): Promise<string | undefined> {
   const { getSupabaseBrowserClient } = await import("@/lib/supabase/client")
@@ -43,17 +45,19 @@ async function tryRestoreSessionBeforeThrow(): Promise<string | undefined> {
   try {
     const { getSupabaseBrowserClient } = await import("@/lib/supabase/client")
     const supabaseClient = getSupabaseBrowserClient()
-    await Promise.race([
+    const refreshResult = await Promise.race([
       supabaseClient.auth.refreshSession(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_TIMEOUT_MS)),
     ])
+    const refreshedToken = refreshResult?.data?.session?.access_token
+    if (refreshedToken) return refreshedToken
   } catch {
     // ignore
   }
 
   const { waitForSessionReady } = await import("@/lib/supabase/auth")
-  await waitForSessionReady(SESSION_WAIT_MS)
-  return readAccessToken()
+  const ready = await waitForSessionReady(SESSION_WAIT_MS)
+  return ready?.access_token
 }
 
 export async function buildAuthHeaders(required = false): Promise<Record<string, string>> {

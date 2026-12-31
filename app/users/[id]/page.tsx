@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { User } from "@/lib/store/users"
 import { useUser } from "@/lib/data/hooks"
-import { permissionLabel, roleLabel } from "@/lib/rbac"
+import { hasAnyPermissionFromMap, permissionLabel, roleLabel } from "@/lib/rbac"
 import { useRole } from "@/contexts/role-context"
 import { UserDetailPageSkeleton } from "@/components/users-loading-skeletons"
 
@@ -16,7 +16,11 @@ export default function UserDetailPage() {
   const params = useParams<{ id: string }>()
   const id = params?.id ?? null
   const { data: user, loading, error } = useUser(id)
-  const { resolvePermissionsForRole } = useRole()
+  const { role: actorRole, permissionMap, resolvePermissionsForRole } = useRole()
+  const isFullUserAdmin = actorRole === "admin" || actorRole === "manager"
+  const canEditUsers =
+    isFullUserAdmin &&
+    hasAnyPermissionFromMap(actorRole, ["users.edit", "manage_users"], permissionMap)
 
   if (!id) {
     return (
@@ -83,20 +87,22 @@ export default function UserDetailPage() {
                 {(user.status ?? "active") === "active" ? "Active" : "Inactive"}
               </span>
             </div>
-            <div className="flex gap-2">
-              <Link href={`/users/${user.id}/edit#password-section`}>
-                <Button variant="outline" size="sm" className="border-solar bg-transparent">
-                  <KeyRound className="mr-2 h-4 w-4" />
-                  Change Password
-                </Button>
-              </Link>
-              <Link href={`/users/${user.id}/edit`}>
-                <Button variant="outline" size="sm" className="border-solar bg-transparent">
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Edit
-                </Button>
-              </Link>
-            </div>
+            {canEditUsers ? (
+              <div className="flex gap-2">
+                <Link href={`/users/${user.id}/edit#password-section`}>
+                  <Button variant="outline" size="sm" className="border-solar bg-transparent">
+                    <KeyRound className="mr-2 h-4 w-4" />
+                    Change Password
+                  </Button>
+                </Link>
+                <Link href={`/users/${user.id}/edit`}>
+                  <Button variant="outline" size="sm" className="border-solar bg-transparent">
+                    <Pencil className="mr-2 h-4 w-4" />
+                    Edit
+                  </Button>
+                </Link>
+              </div>
+            ) : null}
           </div>
         </CardHeader>
         <CardContent className="space-y-6">

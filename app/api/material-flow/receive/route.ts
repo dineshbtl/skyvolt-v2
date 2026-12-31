@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import {
   makeScopedId,
   parseSectionTag,
@@ -33,7 +33,13 @@ const ReceiveSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["admin", "manager", "supervisor", "village_supervisor"])
+    const actor = await assertAnyPermission(request, ["warehouse.edit", "warehouse.create"])
+    if (actor.role === "store_manager" || actor.role === "installer") {
+      return NextResponse.json(
+        { error: "Forbidden: only assigned section supervisors, coordinators, managers, or admins can confirm receipt." },
+        { status: 403 },
+      )
+    }
     const body = ReceiveSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)

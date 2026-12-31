@@ -21,6 +21,11 @@ export type InstallationsKpi = {
   inProgress: number
   completed: number
   inspectionPending: number
+  /** Survey-level counts for non-installer Installations dashboard KPIs */
+  totalSurveys?: number
+  notRaised?: number
+  raisedNotCompleted?: number
+  completedSurveys?: number
   /** Installer only: assigned surveys vs completion on assignment view */
   surveyAssignment?: {
     assignedHouseholds: number
@@ -322,6 +327,10 @@ export async function listInstallationsPaginated(
             inProgress: kpiRaw.inProgress,
             completed: kpiRaw.completed,
             inspectionPending: kpiRaw.inspectionPending,
+            totalSurveys: typeof kpiRaw.totalSurveys === 'number' ? kpiRaw.totalSurveys : undefined,
+            notRaised: typeof kpiRaw.notRaised === 'number' ? kpiRaw.notRaised : undefined,
+            raisedNotCompleted: typeof kpiRaw.raisedNotCompleted === 'number' ? kpiRaw.raisedNotCompleted : undefined,
+            completedSurveys: typeof kpiRaw.completedSurveys === 'number' ? kpiRaw.completedSurveys : undefined,
             ...(surveyAssignment ? { surveyAssignment } : {}),
           }
         : undefined
@@ -456,6 +465,10 @@ export async function getInstallationsKpi(): Promise<InstallationsKpi> {
       inProgress: typeof json.inProgress === 'number' ? json.inProgress : 0,
       completed: typeof json.completed === 'number' ? json.completed : 0,
       inspectionPending: typeof json.inspectionPending === 'number' ? json.inspectionPending : 0,
+      totalSurveys: typeof json.totalSurveys === 'number' ? json.totalSurveys : undefined,
+      notRaised: typeof json.notRaised === 'number' ? json.notRaised : undefined,
+      raisedNotCompleted: typeof json.raisedNotCompleted === 'number' ? json.raisedNotCompleted : undefined,
+      completedSurveys: typeof json.completedSurveys === 'number' ? json.completedSurveys : undefined,
     }
   } catch (err) {
     const allLocal = await offlineDB.getAll('installations')

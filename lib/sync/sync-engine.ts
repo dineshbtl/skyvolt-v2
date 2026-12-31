@@ -275,10 +275,14 @@ async function processMutation(mutation: PendingMutation): Promise<void> {
   }
 }
 
-export async function drainSyncQueue(): Promise<{ synced: number; failed: number }> {
+export async function drainSyncQueue(options?: {
+  includeFailed?: boolean
+}): Promise<{ synced: number; failed: number }> {
   if (typeof window === 'undefined') return { synced: 0, failed: 0 }
   if (!navigator.onLine) return { synced: 0, failed: 0 }
   if (draining) return { synced: 0, failed: 0 }
+
+  const includeFailed = options?.includeFailed ?? true
 
   draining = true
   let synced = 0
@@ -291,7 +295,9 @@ export async function drainSyncQueue(): Promise<{ synced: number; failed: number
     dispatchUploadProgress(uploaded, total)
 
     const pending = await listPendingMutations()
-    const toProcess = pending.filter((m) => m.status === 'pending' || m.status === 'failed')
+    const toProcess = pending.filter((m) =>
+      includeFailed ? m.status === 'pending' || m.status === 'failed' : m.status === 'pending',
+    )
     for (const mutation of toProcess) {
       if (!navigator.onLine) break
       try {

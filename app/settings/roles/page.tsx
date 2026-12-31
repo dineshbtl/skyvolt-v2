@@ -15,13 +15,16 @@ import type { Permission, Role } from "@/lib/rbac"
 import {
   ALL_PERMISSIONS,
   CRUD_ACTIONS,
+  HIDDEN_LEGACY_CRUD_PERMISSIONS,
   MODULES,
   ROLE_LABEL,
   ROLES_HIDDEN_IN_SETTINGS_UI,
   ROLES_LIST,
   ROLE_PERMISSIONS,
   modulePermission,
+  normalizeModulePermissionsFromLegacy,
   permissionLabel,
+  syncLegacyFromModulePermissions,
 } from "@/lib/rbac"
 import { cn } from "@/lib/utils"
 import { listRolePermissionsFromSupabase } from "@/lib/supabase/role-permissions"
@@ -31,6 +34,14 @@ function cloneMap(map: Record<Role, Permission[]>): Record<Role, Permission[]> {
   const out = {} as Record<Role, Permission[]>
   for (const r of ROLES_LIST) {
     out[r] = [...(map[r] ?? [])]
+  }
+  return out
+}
+
+function hydrateDraftFromMap(map: Record<Role, Permission[]>): Record<Role, Permission[]> {
+  const out = {} as Record<Role, Permission[]>
+  for (const r of ROLES_LIST) {
+    out[r] = normalizeModulePermissionsFromLegacy(map[r] ?? [])
   }
   return out
 }
@@ -48,7 +59,7 @@ export default function SettingsRolesPage() {
       setLoadError(null)
       try {
         const map = await listRolePermissionsFromSupabase()
-        if (!cancelled) setDraft(map)
+        if (!cancelled) setDraft(hydrateDraftFromMap(map))
       } catch (e) {
         const msg =
           e instanceof Error ? e.message : "Could not load role permissions."
@@ -72,7 +83,7 @@ export default function SettingsRolesPage() {
       const set = new Set(next[role])
       if (checked) set.add(permission)
       else set.delete(permission)
-      next[role] = Array.from(set)
+      next[role] = syncLegacyFromModulePermissions(Array.from(set))
       return next
     })
   }, [])
@@ -298,11 +309,18 @@ export default function SettingsRolesPage() {
                   </div>
 
                   <div className="rounded-lg border border-border">
-                    <div className="border-b bg-muted/30 px-4 py-2 text-sm font-medium text-foreground">
-                      Legacy workflow permissions
+                    <div className="border-b bg-muted/30 px-4 py-2">
+                      <p className="text-sm font-medium text-foreground">Workflow permissions</p>
+                      <p className="text-xs text-muted-foreground">
+                        Survey and Installation Create/View/Edit permissions are controlled directly in the module table above.
+                      </p>
                     </div>
                     <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {ALL_PERMISSIONS.filter((permission) => !permission.includes(".")).map((permission) => {
+                      {ALL_PERMISSIONS.filter(
+                        (permission) =>
+                          !permission.includes(".") &&
+                          !(HIDDEN_LEGACY_CRUD_PERMISSIONS as readonly string[]).includes(permission),
+                      ).map((permission) => {
                         const id = `${role}-${permission}`
                         const checked = draft[role].includes(permission)
                         return (

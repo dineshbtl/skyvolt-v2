@@ -13,6 +13,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/hooks/use-toast"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
+import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
+import { useCoordinatorAssignmentMode } from "@/lib/data/project-settings"
+import { SectionCoordinatorCard } from "@/components/assignments/section-coordinator-card"
 
 type BlockRow = {
   name: string
@@ -42,6 +46,9 @@ type SectionOption = { id: string; name: string; code: string }
 type VsUser = { id: string; name: string; email: string }
 
 export default function VillageBlocksPage() {
+  const { role, permissionMap } = useRole()
+  const { isSingle: isSingleCoordinatorMode, loading: modeLoading } = useCoordinatorAssignmentMode()
+  const canCreateUsers = hasAnyPermissionFromMap(role, ["users.create", "manage_users"], permissionMap)
   const [sections, setSections] = useState<SectionOption[]>([])
   const [blocks, setBlocks] = useState<BlockRow[]>([])
   const [villages, setVillages] = useState<VillageOption[]>([])
@@ -345,12 +352,14 @@ export default function VillageBlocksPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
-            <Link href="/users/new?next=/assignments/blocks">
-              <UserPlus className="h-4 w-4 mr-1.5" />
-              Create Coordinator
-            </Link>
-          </Button>
+          {canCreateUsers ? (
+            <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
+              <Link href="/users/new?next=/assignments/blocks">
+                <UserPlus className="h-4 w-4 mr-1.5" />
+                Create Coordinator
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -358,7 +367,24 @@ export default function VillageBlocksPage() {
         </div>
       </div>
 
+      {isSingleCoordinatorMode && !modeLoading ? (
+        <div className="space-y-4">
+          <Card className="border-amber-200 bg-amber-50/60">
+            <CardContent className="py-4 text-sm text-amber-900">
+              <strong>Single coordinator mode is active.</strong> Multi-block splitting is disabled so one coordinator
+              owns each entire section. Switch to <em>Multiple coordinators per section</em> in{" "}
+              <Link href="/settings" className="font-medium underline underline-offset-2">
+                Settings
+              </Link>{" "}
+              if you want to split villages into blocks.
+            </CardContent>
+          </Card>
+          <SectionCoordinatorCard nextAfterCreate="/assignments/blocks" onAssigned={() => void loadData()} />
+        </div>
+      ) : null}
+
       {/* Create Block */}
+      {!isSingleCoordinatorMode ? (
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Create Village Block</CardTitle>
@@ -651,6 +677,7 @@ export default function VillageBlocksPage() {
           </form>
         </CardContent>
       </Card>
+      ) : null}
 
       {/* Existing Blocks */}
       <div className="space-y-3">

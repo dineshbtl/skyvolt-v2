@@ -37,3 +37,22 @@ export function isInstallerInstallationEditLocked(status: string | null | undefi
   if (!status) return false
   return INSTALLER_LOCKED_INSTALLATION_STATUSES.has(status)
 }
+
+/** Shared coordinator assignment mode per section (client + server). */
+export type CoordinatorAssignmentMode = "single" | "multiple"
+
+export const DEFAULT_COORDINATOR_ASSIGNMENT_MODE: CoordinatorAssignmentMode = "single"
+
+export const COORDINATOR_ASSIGNMENT_MODE_LABELS: Record<CoordinatorAssignmentMode, string> = {
+  single: "Single coordinator per section",
+  multiple: "Multiple coordinators per section",
+}
+
+export function parseCoordinatorAssignmentMode(value: unknown): CoordinatorAssignmentMode {
+  if (value === "multiple") return "multiple"
+  return DEFAULT_COORDINATOR_ASSIGNMENT_MODE
+}
+
+export function isSingleCoordinatorMode(mode: CoordinatorAssignmentMode): boolean {
+  return mode === "single"
+}

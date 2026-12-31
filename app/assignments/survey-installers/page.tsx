@@ -28,6 +28,8 @@ import {
 } from "@/lib/supabase/surveys"
 import { toast } from "@/hooks/use-toast"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
+import { INSTALLATIONS_CREATE_PERMISSIONS } from "@/lib/route-permissions"
 import { hasPermissionFromMap } from "@/lib/rbac"
 
 const SEARCH_DEBOUNCE_MS = 300
@@ -83,6 +85,11 @@ function SurveyInstallerAssignmentsPageInner() {
   } = useSurveysPaginated({ pageSize: 15, listSource: "assignment" })
   const { role, roleReady, currentUser, permissionMap, hasSession } = useRole()
   const effectiveRole = currentUser?.role ?? role
+  const canCreateInstallation = hasAnyPermissionFromMap(
+    effectiveRole,
+    INSTALLATIONS_CREATE_PERMISSIONS,
+    permissionMap,
+  )
   const showAssignmentKpi = roleReady && (effectiveRole === "admin" || effectiveRole === "manager")
   const {
     kpi: assignmentKpi,
@@ -504,12 +511,14 @@ function SurveyInstallerAssignmentsPageInner() {
                               <Button variant="outline" size="sm" asChild className="rounded-lg">
                                 <Link href={`/installations/${row.installationId}`}>Installation details</Link>
                               </Button>
-                            ) : (
+                            ) : canCreateInstallation ? (
                               <Button variant="outline" size="sm" asChild className="rounded-lg">
                                 <Link href={`/installations/new?surveyId=${encodeURIComponent(row.id)}`}>
                                   Start installation
                                 </Link>
                               </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Not started</span>
                             )}
                           </TableCell>
                         </TableRow>

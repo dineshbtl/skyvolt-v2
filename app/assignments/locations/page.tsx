@@ -14,6 +14,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/hooks/use-toast"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
+import { useCoordinatorAssignmentMode } from "@/lib/data/project-settings"
+import { SectionCoordinatorCard } from "@/components/assignments/section-coordinator-card"
 
 type LocationRow = {
   id: string
@@ -35,9 +38,12 @@ type UserOption = {
 }
 
 export default function LocationAssignmentsPage() {
-  const { role } = useRole()
+  const { role, permissionMap } = useRole()
+  const { isSingle: isSingleCoordinatorMode, loading: modeLoading } = useCoordinatorAssignmentMode()
+  const canCreateUsers = hasAnyPermissionFromMap(role, ["users.create", "manage_users"], permissionMap)
   const isVillageSupervisor = role === "village_supervisor"
   const isSectionSupervisor = role === "supervisor"
+  const [adminModeTab, setAdminModeTab] = useState<"coordinator" | "installer">("coordinator")
 
   const [targetType, setTargetType] = useState<"village_supervisor" | "installer">(
     isVillageSupervisor ? "installer" : "village_supervisor",
@@ -246,14 +252,14 @@ export default function LocationAssignmentsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {role === "supervisor" ? (
+          {role === "supervisor" && canCreateUsers ? (
             <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
               <Link href="/users/new?next=/assignments/locations">
                 <UserPlus className="h-4 w-4 mr-1.5" />
                 Create Coordinator
               </Link>
             </Button>
-          ) : isVillageSupervisor ? (
+          ) : isVillageSupervisor && canCreateUsers ? (
             <Button asChild size="sm" className="bg-gradient-primary-button text-white hover:opacity-90">
               <Link href="/users/new?next=/assignments/locations">
                 <UserPlus className="h-4 w-4 mr-1.5" />
@@ -268,6 +274,42 @@ export default function LocationAssignmentsPage() {
         </div>
       </div>
 
+      {isSingleCoordinatorMode && !isVillageSupervisor && !modeLoading ? (
+        <div className="space-y-4">
+          {!isSectionSupervisor ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={adminModeTab === "coordinator" ? "default" : "outline"}
+                onClick={() => setAdminModeTab("coordinator")}
+              >
+                Assign Section Coordinator
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={adminModeTab === "installer" ? "default" : "outline"}
+                onClick={() => {
+                  setAdminModeTab("installer")
+                  setTargetType("installer")
+                }}
+              >
+                Assign Installers
+              </Button>
+            </div>
+          ) : null}
+          {isSectionSupervisor || adminModeTab === "coordinator" ? (
+            <SectionCoordinatorCard
+              nextAfterCreate="/assignments/locations"
+              onAssigned={() => void loadData()}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {!(isSingleCoordinatorMode && (isSectionSupervisor || (!isVillageSupervisor && adminModeTab === "coordinator"))) ? (
+      <>
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Bulk assignment bar</CardTitle>
@@ -563,6 +605,8 @@ export default function LocationAssignmentsPage() {
           </Table>
         </CardContent>
       </Card>
+      </>
+      ) : null}
     </div>
   )
 }

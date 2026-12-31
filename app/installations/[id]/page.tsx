@@ -39,6 +39,7 @@ import { prefetchInstallationEditPath, prefetchInstallationPaths } from "@/lib/s
 import { InstallationPostWorkflowCard } from "@/components/installation-post-workflow-card"
 import { getEffectivePostInstallStage } from "@/lib/installation-post-workflow"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
 
 function MaterialPhotoCard({
   title,
@@ -111,8 +112,13 @@ export default function InstallationDetailPage() {
   const router = useRouter()
   const params = useParams<{ id: string }>()
   const id = params?.id ?? null
-  const { role, currentUser } = useRole()
+  const { role, currentUser, permissionMap } = useRole()
   const effectiveRole = currentUser?.role ?? role
+  const canEditInstallation = hasAnyPermissionFromMap(
+    effectiveRole,
+    ["installations.edit", "update_installations"],
+    permissionMap,
+  )
 
   const { data: installation, loading, error, refetch } = useInstallation(id)
 
@@ -356,15 +362,17 @@ export default function InstallationDetailPage() {
                   >
                     {installation.status.replace("_", " ")}
                   </span>
-                  <Link
-                    href={`/installations/${installation.id}/edit`}
-                    onClick={() => prefetchInstallationEditPath(installation.id)}
-                  >
-                    <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
-                      <Pencil className="mr-2 h-4 w-4" />
-                      Edit
-                    </Button>
-                  </Link>
+                  {canEditInstallation ? (
+                    <Link
+                      href={`/installations/${installation.id}/edit`}
+                      onClick={() => prefetchInstallationEditPath(installation.id)}
+                    >
+                      <Button type="button" variant="outline" size="sm" className="border-solar bg-transparent">
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit
+                      </Button>
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             </CardHeader>
@@ -849,37 +857,45 @@ export default function InstallationDetailPage() {
                   {(activityLogs.length > 0
                     ? activityLogs.map((evt) => ({
                         at: evt.createdAt,
+                        actorId: evt.actorId,
                         actorName: evt.actorName,
                         message: evt.message,
                         changedFields: Array.isArray(evt.meta?.changedFields) ? (evt.meta?.changedFields as string[]) : [],
                         key: evt.id,
                       }))
-                    : ((installation as unknown as { activity: Array<{ at: string; actorName?: string; action: string; message: string }> }).activity)
+                    : ((installation as unknown as { activity: Array<{ at: string; actorId?: string; actorName?: string; action: string; message: string }> }).activity)
                         .slice()
                         .reverse()
                         .map((evt, idx) => ({
                           at: evt.at,
+                          actorId: evt.actorId,
                           actorName: evt.actorName,
                           message: evt.message,
                           changedFields: [],
                           key: String(idx),
                         }))
-                  ).map((evt) => (
+                  ).map((evt) => {
+                      const actor = evt.actorId ? getUserById(evt.actorId) : null
+                      const displayActorName = evt.actorName ?? actor?.name ?? evt.actorId ?? "System"
+                      const displayActorRole = actor?.role ? String(actor.role).replace(/_/g, " ") : ""
+                      return (
                       <div key={evt.key} className="flex items-start gap-3 border-b border-border pb-3 last:border-0 last:pb-0">
                         <div className="mt-0.5 h-8 w-8 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground shrink-0">
-                          {evt.actorName?.[0]?.toUpperCase() ?? "?"}
+                          {displayActorName[0]?.toUpperCase() ?? "?"}
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-medium">{evt.message}</p>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            {evt.actorName ?? "System"} · {new Date(evt.at).toLocaleString("en-IN")}
+                            {displayActorName}
+                            {displayActorRole ? ` (${displayActorRole})` : ""} · {new Date(evt.at).toLocaleString("en-IN")}
                           </p>
                           {evt.changedFields.length > 0 && (
                             <p className="mt-1 text-xs text-muted-foreground">Changed: {evt.changedFields.join(", ")}</p>
                           )}
                         </div>
                       </div>
-                    ))}
+                      )
+                    })}
                 </div>
               </CardContent>
             </Card>

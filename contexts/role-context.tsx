@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import type { Permission, Role } from "@/lib/rbac"
 import { hasPermissionFromMap, normalizeAppRole, permissionsForRoleFromMap, ROLES_LIST } from "@/lib/rbac"
 import { isSupabaseConfigured } from "@/lib/supabase/config"
@@ -138,9 +138,12 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   // The RouteGuard uses this to decide whether to redirect to login.
   const [hasSession, setHasSession] = useState<boolean | null>(null)
 
+  const lastPermRefreshRef = useRef(0)
+
   const loadPermissionMap = useCallback(async () => {
     const { listRolePermissionsFromSupabase } = await import("@/lib/supabase/role-permissions")
     const map = await listRolePermissionsFromSupabase()
+    lastPermRefreshRef.current = Date.now()
     setPermissionMap(map)
     writeCachedPermissionMap(map)
   }, [])
@@ -322,6 +325,26 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     if (!mounted || !currentUser?.id) return
     void requestLocationPermission(currentUser.id)
   }, [mounted, currentUser?.id, requestLocationPermission])
+
+  // Refresh dynamic role permissions when the user returns to an already-open tab (throttled to 15s).
+  useEffect(() => {
+    if (!mounted || !isSupabaseConfigured() || !hasSession) return
+    const REFRESH_INTERVAL_MS = 15_000
+    const maybeRefresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return
+      if (Date.now() - lastPermRefreshRef.current < REFRESH_INTERVAL_MS) return
+      lastPermRefreshRef.current = Date.now()
+      void loadPermissionMap().catch(() => {
+        // Keep existing cached permission map on transient network error
+      })
+    }
+    window.addEventListener("focus", maybeRefresh)
+    document.addEventListener("visibilitychange", maybeRefresh)
+    return () => {
+      window.removeEventListener("focus", maybeRefresh)
+      document.removeEventListener("visibilitychange", maybeRefresh)
+    }
+  }, [mounted, hasSession, loadPermissionMap])
 
   const setRole = useCallback((newRole: Role) => {
     setRoleState(newRole)

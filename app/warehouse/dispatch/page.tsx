@@ -40,6 +40,7 @@ import {
   type SiteDeliveryItem,
 } from "@/components/warehouse/site-allocations-dialog"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap, hasPermissionFromMap } from "@/lib/rbac"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
 import { cn } from "@/lib/utils"
 
@@ -54,9 +55,12 @@ type SiteDeliveryRow = SiteDeliveryItem
 type SiteStatusFilter = "all" | "editable" | "locked"
 
 export default function DispatchListPage() {
-  const { role } = useRole()
+  const { role, permissionMap } = useRole()
   const isSupervisor = role === "supervisor"
   const isVillageSupervisor = role === "village_supervisor"
+  const canCreateWarehouse = hasPermissionFromMap(role, "warehouse.create", permissionMap)
+  const canEditWarehouse = hasPermissionFromMap(role, "warehouse.edit", permissionMap)
+  const canDeleteDispatch = hasAnyPermissionFromMap(role, ["warehouse.delete", "warehouse.edit"], permissionMap)
 
   const [dispatches, setDispatches] = useState<MaterialDispatch[]>([])
   const [installerDispatches, setInstallerDispatches] = useState<MaterialDispatch[]>([])
@@ -322,27 +326,31 @@ export default function DispatchListPage() {
         actions={
           isVillageSupervisor ? null : isSupervisor ? (
             <div className="flex flex-wrap gap-2">
-              <Link href="/warehouse/dispatch/excel">
-                <Button className="rounded-xl bg-gradient-primary-button text-white hover:opacity-90">
-                  <FileSpreadsheet className="mr-2 h-4 w-4" />
-                  {primaryActionLabel}
-                </Button>
-              </Link>
-              <Link href="/warehouse/dispatch/new">
-                <Button variant="outline" className="rounded-xl">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Manual Mapping
-                </Button>
-              </Link>
+              {canCreateWarehouse ? (
+                <Link href="/warehouse/dispatch/excel">
+                  <Button className="rounded-xl bg-gradient-primary-button text-white hover:opacity-90">
+                    <FileSpreadsheet className="mr-2 h-4 w-4" />
+                    {primaryActionLabel}
+                  </Button>
+                </Link>
+              ) : null}
+              {canCreateWarehouse || canEditWarehouse ? (
+                <Link href="/warehouse/dispatch/new">
+                  <Button variant="outline" className="rounded-xl">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Manual Mapping
+                  </Button>
+                </Link>
+              ) : null}
             </div>
-          ) : (
+          ) : canCreateWarehouse || canEditWarehouse ? (
             <Link href="/warehouse/dispatch/new">
               <Button className="rounded-xl bg-gradient-primary-button text-white hover:opacity-90">
                 <Plus className="mr-2 h-4 w-4" />
                 {primaryActionLabel}
               </Button>
             </Link>
-          )
+          ) : null
         }
       />
 
@@ -624,7 +632,7 @@ export default function DispatchListPage() {
             }}
             site={activeSite}
             balances={activeSiteBalances}
-            canEdit={isSupervisor}
+            canEdit={isSupervisor && canEditWarehouse}
             onChanged={() => load({ silent: true })}
           />
         </div>
@@ -657,12 +665,14 @@ export default function DispatchListPage() {
                 <p className="text-sm text-muted-foreground mb-6">
                   Create the first dispatch to start tracking material movement.
                 </p>
-                <Link href="/warehouse/dispatch/new">
-                  <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create First Dispatch
-                  </Button>
-                </Link>
+                {canCreateWarehouse || canEditWarehouse ? (
+                  <Link href="/warehouse/dispatch/new">
+                    <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Create First Dispatch
+                    </Button>
+                  </Link>
+                ) : null}
               </div>
             ) : (
               <Table className="min-w-[980px]">
@@ -717,22 +727,26 @@ export default function DispatchListPage() {
                       </TableCell>
                       <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.12)]">
                         <div className="flex items-center justify-end gap-1">
-                          <Link href={`/warehouse/dispatch/${d.id}/edit`}>
-                            <Button variant="ghost" size="sm" className="min-h-9">
-                              <Pencil className="mr-1.5 h-4 w-4" />
-                              Edit
+                          {canEditWarehouse ? (
+                            <Link href={`/warehouse/dispatch/${d.id}/edit`}>
+                              <Button variant="ghost" size="sm" className="min-h-9">
+                                <Pencil className="mr-1.5 h-4 w-4" />
+                                Edit
+                              </Button>
+                            </Link>
+                          ) : null}
+                          {canDeleteDispatch ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setDeleteTarget(d)}
+                              disabled={isDeleting}
+                            >
+                              <Trash2 className="mr-1.5 h-4 w-4" />
+                              Remove
                             </Button>
-                          </Link>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-h-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeleteTarget(d)}
-                            disabled={isDeleting}
-                          >
-                            <Trash2 className="mr-1.5 h-4 w-4" />
-                            Remove
-                          </Button>
+                          ) : null}
                         </div>
                       </TableCell>
                     </TableRow>

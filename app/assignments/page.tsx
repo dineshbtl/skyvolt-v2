@@ -18,6 +18,17 @@ import {
   SURVEYS_INSTALLER_FILTER_UNASSIGNED,
 } from "@/lib/supabase/surveys"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap, hasPermissionFromMap } from "@/lib/rbac"
+import { useCoordinatorAssignmentMode } from "@/lib/data/project-settings"
+
+const SINGLE_COORDINATOR_CARD = {
+  title: "Section → coordinator",
+  description:
+    "Assign one Coordinator (Block / Village Supervisor) per section. Every location in that section — and future Excel imports — belongs to that coordinator.",
+  icon: Users,
+  primary: { label: "Assign coordinators", href: "/assignments/coordinators" },
+  secondary: { label: "Create coordinator", href: "/users/new?next=/assignments/coordinators" },
+} as const
 
 const MANAGER_CARDS = [
   {
@@ -38,6 +49,8 @@ const MANAGER_CARDS = [
   },
 ] as const
 
+const MANAGER_SINGLE_CARDS = [MANAGER_CARDS[0], SINGLE_COORDINATOR_CARD] as const
+
 const SUPERVISOR_CARDS = [
   {
     title: "Village blocks",
@@ -53,6 +66,18 @@ const SUPERVISOR_CARDS = [
       "Create new Block / Village Supervisor (Coordinator) accounts, then assign village blocks and locations to them.",
     icon: Users,
     primary: { label: "Create coordinator", href: "/users/new?next=/assignments/blocks" },
+    secondary: { label: "View coordinators", href: "/users" },
+  },
+] as const
+
+const SUPERVISOR_SINGLE_CARDS = [
+  SINGLE_COORDINATOR_CARD,
+  {
+    title: "Coordinators",
+    description:
+      "Create new Block / Village Supervisor (Coordinator) accounts, then assign one coordinator to your section.",
+    icon: Users,
+    primary: { label: "Create coordinator", href: "/users/new?next=/assignments/coordinators" },
     secondary: { label: "View coordinators", href: "/users" },
   },
 ] as const
@@ -85,15 +110,29 @@ function assignmentKpiHref(filter: AssignmentKpiFilter): string {
 }
 
 export default function AssignmentsHubPage() {
-  const { role, roleReady, currentUser, hasSession } = useRole()
+  const { role, roleReady, currentUser, hasSession, permissionMap } = useRole()
+  const { isSingle: isSingleCoordinatorMode } = useCoordinatorAssignmentMode()
   const effectiveRole = currentUser?.role ?? role
   const showAssignmentKpi = roleReady && (effectiveRole === "admin" || effectiveRole === "manager")
-  const visibleCards =
+  const canCreateUsers = hasAnyPermissionFromMap(effectiveRole, ["users.create", "manage_users"], permissionMap)
+  const canViewUsers = hasPermissionFromMap(effectiveRole, "users.view", permissionMap)
+  const canManageSections = hasPermissionFromMap(effectiveRole, "manage_projects", permissionMap)
+  const canImportLocations = hasAnyPermissionFromMap(effectiveRole, ["surveys.create", "create_surveys"], permissionMap)
+  const rawCards =
     effectiveRole === "village_supervisor"
       ? COORDINATOR_CARDS
       : effectiveRole === "supervisor"
-        ? SUPERVISOR_CARDS
-        : MANAGER_CARDS
+        ? isSingleCoordinatorMode
+          ? SUPERVISOR_SINGLE_CARDS
+          : SUPERVISOR_CARDS
+        : isSingleCoordinatorMode
+          ? MANAGER_SINGLE_CARDS
+          : MANAGER_CARDS
+  const visibleCards = rawCards.filter((card) => {
+    if (card.primary.href.startsWith("/users/new") && !canCreateUsers) return false
+    if (card.primary.href === "/assignments/sections" && !canManageSections) return false
+    return true
+  })
   const { kpi, loading: kpiLoading, error: kpiError, refetch: refetchKpi } = useSurveyAssignmentKpi({
     enabled: showAssignmentKpi,
     sessionReady: hasSession === true,
@@ -154,7 +193,10 @@ export default function AssignmentsHubPage() {
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </Button>
-                {section.secondary ? (
+                {section.secondary &&
+                !(section.secondary.href.startsWith("/users/new") && !canCreateUsers) &&
+                !(section.secondary.href === "/users" && !canViewUsers) &&
+                !(section.secondary.href === "/locations/import" && !canImportLocations) ? (
                   <Button variant="outline" asChild className="w-full rounded-xl border-border">
                     <Link href={section.secondary.href}>{section.secondary.label}</Link>
                   </Button>
@@ -165,25 +207,27 @@ export default function AssignmentsHubPage() {
         })}
       </div>
 
-      <Card className="mt-8 max-w-3xl border-border bg-muted/30 shadow-sm rounded-xl">
-        <CardHeader className="pb-2">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-base">User accounts</CardTitle>
-          </div>
-          <CardDescription>
-            Installers and other roles are created under Users. If a dropdown is empty, add people there first.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button variant="secondary" asChild className="rounded-xl">
-            <Link href="/users">
-              Open Users
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+      {canViewUsers ? (
+        <Card className="mt-8 max-w-3xl border-border bg-muted/30 shadow-sm rounded-xl">
+          <CardHeader className="pb-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-muted-foreground" />
+              <CardTitle className="text-base">User accounts</CardTitle>
+            </div>
+            <CardDescription>
+              Installers and other roles are created under Users. If a dropdown is empty, add people there first.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="secondary" asChild className="rounded-xl">
+              <Link href="/users">
+                Open Users
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   )
 }

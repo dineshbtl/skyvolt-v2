@@ -6,6 +6,7 @@ import type { CreateUserInput, UpdateUserInput, User } from "@/lib/store/users"
 import { CreateUserSchema } from "@/lib/store/users"
 import type { Role } from "@/lib/rbac"
 import { normalizeAppRole, ROLES_LIST } from "@/lib/rbac"
+import { actorHasAnyPermission, getRolePermissionMapForAuthz } from "@/lib/server/role-permissions-map"
 import { isSupabaseConfigured } from "@/lib/supabase/config"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { resolveSupabaseApiUrl } from "@/lib/supabase/resolve-api-url"
@@ -90,6 +91,10 @@ export async function createUserAction(input: CreateUserInput, accessToken?: str
     throw new Error("Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local.")
   }
   const actor = await resolveActionActor(accessToken)
+  const permMap = await getRolePermissionMapForAuthz()
+  if (!actorHasAnyPermission(actor, ["users.create", "manage_users"], permMap)) {
+    throw new Error("Forbidden: you do not have permission to create users.")
+  }
   const parsed = CreateUserSchema.safeParse(input)
   if (!parsed.success) {
     throw new Error(parsed.error.errors.map((e) => e.message).join("; "))
@@ -125,6 +130,10 @@ export async function updateUserAction(userId: string, input: UpdateUserInput): 
     throw new Error("Supabase is not configured.")
   }
   const actor = await resolveActionActor()
+  const permMap = await getRolePermissionMapForAuthz()
+  if (!actorHasAnyPermission(actor, ["users.edit", "manage_users"], permMap)) {
+    throw new Error("Forbidden: you do not have permission to edit users.")
+  }
   if (!FULL_USER_ADMIN_ROLES.has(actor.role)) {
     throw new Error("Forbidden: only Admins or Managers can edit users.")
   }
@@ -139,6 +148,10 @@ export async function updateUserRoleAction(userId: string, role: Role): Promise<
     throw new Error("Supabase is not configured.")
   }
   const actor = await resolveActionActor()
+  const permMap = await getRolePermissionMapForAuthz()
+  if (!actorHasAnyPermission(actor, ["users.edit", "manage_users"], permMap)) {
+    throw new Error("Forbidden: you do not have permission to change user roles.")
+  }
   if (!FULL_USER_ADMIN_ROLES.has(actor.role)) {
     throw new Error("Forbidden: only Admins or Managers can change user roles.")
   }
@@ -156,6 +169,10 @@ export async function deleteUserAction(userId: string): Promise<void> {
     throw new Error("Supabase is not configured.")
   }
   const actor = await resolveActionActor()
+  const permMap = await getRolePermissionMapForAuthz()
+  if (!actorHasAnyPermission(actor, ["users.delete", "manage_users"], permMap)) {
+    throw new Error("Forbidden: you do not have permission to delete users.")
+  }
   if (!FULL_USER_ADMIN_ROLES.has(actor.role)) {
     throw new Error("Forbidden: only Admins or Managers can delete users.")
   }

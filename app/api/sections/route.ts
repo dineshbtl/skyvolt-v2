@@ -40,10 +40,19 @@ export async function GET(request: Request) {
 
     if (surveyRes.error) throw surveyRes.error
 
-    const countsByName = new Map<string, { name: string; district?: string; count: number }>()
+    const countsByName = new Map<
+      string,
+      {
+        name: string
+        district?: string
+        count: number
+        unassignedCoordinatorCount: number
+        coordinatorCounts: Map<string, { id: string; name: string; count: number }>
+      }
+    >()
     for (const row of (surveyRes.data ?? []) as Array<{
       site_location?: { section?: string; district?: string } | null
-      site_details?: { villageSupervisorId?: string } | null
+      site_details?: { villageSupervisorId?: string | null; villageSupervisorName?: string | null } | null
     }>) {
       const secName = String(row.site_location?.section ?? "").trim()
       if (!secName) continue
@@ -51,25 +60,43 @@ export async function GET(request: Request) {
       if (scope.mode === "sections" && !scope.sectionNames.includes(secName)) continue
       if (scope.mode === "village_supervisor" && row.site_details?.villageSupervisorId !== scope.userId) continue
 
-      const existing = countsByName.get(secName)
-      if (existing) {
-        existing.count += 1
-        if (!existing.district && row.site_location?.district) {
-          existing.district = row.site_location.district
-        }
-      } else {
-        countsByName.set(secName, {
+      let existing = countsByName.get(secName)
+      if (!existing) {
+        existing = {
           name: secName,
           district: row.site_location?.district || undefined,
-          count: 1,
-        })
+          count: 0,
+          unassignedCoordinatorCount: 0,
+          coordinatorCounts: new Map(),
+        }
+        countsByName.set(secName, existing)
+      }
+      existing.count += 1
+      if (!existing.district && row.site_location?.district) {
+        existing.district = row.site_location.district
+      }
+      const vsId = String(row.site_details?.villageSupervisorId ?? "").trim()
+      if (!vsId) {
+        existing.unassignedCoordinatorCount += 1
+      } else {
+        const vsName = String(row.site_details?.villageSupervisorName ?? "").trim() || vsId
+        const prev = existing.coordinatorCounts.get(vsId)
+        if (prev) prev.count += 1
+        else existing.coordinatorCounts.set(vsId, { id: vsId, name: vsName, count: 1 })
       }
     }
 
     // Also include sections explicitly assigned to the supervisor even if 0 surveys exist yet
     if (scope.mode === "sections") {
       for (const s of scope.sectionNames) {
-        if (!countsByName.has(s)) countsByName.set(s, { name: s, count: 0 })
+        if (!countsByName.has(s)) {
+          countsByName.set(s, {
+            name: s,
+            count: 0,
+            unassignedCoordinatorCount: 0,
+            coordinatorCounts: new Map(),
+          })
+        }
       }
     }
 
@@ -99,6 +126,8 @@ export async function GET(request: Request) {
         district: s.district,
         locationCount: s.count,
         supervisors: supervisorsBySection.get(s.name) ?? [],
+        coordinators: [...s.coordinatorCounts.values()].sort((a, b) => b.count - a.count),
+        unassignedCoordinatorCount: s.unassignedCoordinatorCount,
       }))
 
     return NextResponse.json({ sections })

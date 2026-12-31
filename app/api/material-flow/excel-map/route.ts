@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed, resolveAuthenticatedActor } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { makeScopedId, resolveActorScope } from "@/lib/server/location-scope"
 import {
   getSectionCustodyBalances,
@@ -36,8 +36,8 @@ function norm(s: string): string {
 
 export async function GET(request: Request) {
   try {
-    const actor = await resolveAuthenticatedActor(request)
-    if (!["supervisor", "admin", "manager"].includes(actor.role)) {
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.view"])
+    if (actor.role === "village_supervisor" || actor.role === "installer") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
     const supabase = createSupabaseServerClient({ useServiceRole: true })
@@ -181,7 +181,13 @@ type ValidatedRowResult = {
 
 export async function POST(request: Request) {
   try {
-    const actor = await assertRoleAllowed(request, ["supervisor", "admin", "manager"])
+    const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+    if (actor.role === "village_supervisor" || actor.role === "installer") {
+      return NextResponse.json(
+        { error: "Forbidden: only section supervisors, managers, or admins can run Excel site mapping." },
+        { status: 403 },
+      )
+    }
     const body = BodySchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
     const scope = await resolveActorScope(supabase, actor)

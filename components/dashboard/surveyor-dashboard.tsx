@@ -11,6 +11,7 @@ import { INSTALLATIONS_CREATE_PERMISSIONS } from "@/lib/route-permissions"
 
 export function SurveyorDashboard() {
   const { role, permissionMap } = useRole()
+  const canCreateSurvey = hasAnyPermissionFromMap(role, ["surveys.create", "create_surveys"], permissionMap)
   const canCreateInstallation = hasAnyPermissionFromMap(role, INSTALLATIONS_CREATE_PERMISSIONS, permissionMap)
   const stats = [
     { label: "Pending Surveys", value: "8", icon: MapPin, color: "text-orange-600" },
@@ -86,12 +87,14 @@ export function SurveyorDashboard() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Link href="/surveys/new">
-                <Button className="w-full bg-[#e8b44f] hover:bg-[#d9a43f] text-[#2d2d2d]">
-                  <MapPin className="w-5 h-5 mr-2" />
-                  New Site Survey
-                </Button>
-              </Link>
+              {canCreateSurvey ? (
+                <Link href="/surveys/new">
+                  <Button className="w-full bg-[#e8b44f] hover:bg-[#d9a43f] text-[#2d2d2d]">
+                    <MapPin className="w-5 h-5 mr-2" />
+                    New Site Survey
+                  </Button>
+                </Link>
+              ) : null}
               {canCreateInstallation ? (
                 <Link href="/installations/new">
                   <Button className="w-full bg-[#2d2d2d] hover:bg-[#3d3d3d]">

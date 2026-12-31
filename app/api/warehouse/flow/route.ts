@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertModuleAction, assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import type { Role } from "@/lib/rbac"
 import { validateDispatchInsertServer, validateInwardInsertServer } from "@/lib/inventory/server-validate"
 
@@ -225,14 +225,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Missing step" }, { status: 400 })
     }
 
-    const allowedRolesByStep: Record<Step, Role[]> = {
-      inward: ["admin", "manager", "store_manager", "supervisor", "state_store_officer", "district_store_incharge"],
-      dispatch: ["admin", "manager", "store_manager", "supervisor", "state_store_officer", "district_store_incharge"],
-      house_allocation: ["admin", "manager", "store_manager", "supervisor", "state_store_officer", "district_store_incharge"],
-      installation_complete: ["admin", "manager", "supervisor", "installer", "engineer"],
+    if (step === "installation_complete") {
+      await assertAnyPermission(request, ["installations.edit", "update_installations"])
+    } else {
+      const actor = await assertAnyPermission(request, ["warehouse.create", "warehouse.edit"])
+      if (actor.role === "village_supervisor" || actor.role === "installer" || actor.role === "engineer") {
+        return NextResponse.json({ error: "Forbidden: role cannot perform this warehouse step" }, { status: 403 })
+      }
     }
-    await assertModuleAction(request, "warehouse", "edit")
-    await assertRoleAllowed(request, allowedRolesByStep[step])
 
     if (step === "inward") {
       const saved = await createInward({

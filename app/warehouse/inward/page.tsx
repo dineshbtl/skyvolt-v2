@@ -32,6 +32,7 @@ import { toast } from "@/hooks/use-toast"
 import { WarehouseModuleHeader } from "@/components/warehouse/warehouse-module-header"
 import { IncomingDispatchesPanel } from "@/components/warehouse/incoming-dispatches-panel"
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap, hasPermissionFromMap } from "@/lib/rbac"
 
 /** Parse inward date for calendar year/day (handles `YYYY-MM-DD` without UTC shift). */
 function parseInwardCalendarParts(isoOrDate: string): { y: number; m: number; d: number } | null {
@@ -50,8 +51,11 @@ function calendarYmd(parts: { y: number; m: number; d: number }): string {
 }
 
 export default function InwardListPage() {
-  const { role } = useRole()
+  const { role, permissionMap } = useRole()
   const isFieldWarehouseRole = role === "supervisor" || role === "village_supervisor"
+  const canCreateWarehouse = hasPermissionFromMap(role, "warehouse.create", permissionMap)
+  const canEditWarehouse = hasPermissionFromMap(role, "warehouse.edit", permissionMap)
+  const canDeleteInward = hasAnyPermissionFromMap(role, ["warehouse.delete", "warehouse.edit"], permissionMap)
   const [inwards, setInwards] = useState<MaterialInward[]>([])
   const [dispatches, setDispatches] = useState<MaterialDispatch[]>([])
   const [loading, setLoading] = useState(true)
@@ -260,7 +264,7 @@ export default function InwardListPage() {
         }
         icon={Inbox}
         actions={
-          isFieldWarehouseRole ? null : (
+          isFieldWarehouseRole || !canCreateWarehouse ? null : (
             <Link href="/warehouse/inward/new">
               <Button className="rounded-xl bg-gradient-primary-button text-white hover:opacity-90">
                 <Plus className="mr-2 h-4 w-4" />
@@ -303,12 +307,14 @@ export default function InwardListPage() {
               <p className="text-sm text-muted-foreground mb-6">
                 Add your first inward entry from supplier/PO to start tracking received stock.
               </p>
-              <Link href="/warehouse/inward/new">
-                <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create First Inward
-                </Button>
-              </Link>
+              {canCreateWarehouse ? (
+                <Link href="/warehouse/inward/new">
+                  <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create First Inward
+                  </Button>
+                </Link>
+              ) : null}
             </div>
           ) : (
             <>
@@ -469,22 +475,26 @@ export default function InwardListPage() {
                               View
                             </Button>
                           </Link>
-                          <Link href={`/warehouse/inward/${row.id}/edit`}>
-                            <Button variant="ghost" size="sm" className="min-h-9">
-                              <Pencil className="mr-1.5 h-4 w-4" />
-                              Edit
+                          {canEditWarehouse ? (
+                            <Link href={`/warehouse/inward/${row.id}/edit`}>
+                              <Button variant="ghost" size="sm" className="min-h-9">
+                                <Pencil className="mr-1.5 h-4 w-4" />
+                                Edit
+                              </Button>
+                            </Link>
+                          ) : null}
+                          {canDeleteInward ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setDeleteTarget(row)}
+                              disabled={isDeleting}
+                            >
+                              <Trash2 className="mr-1.5 h-4 w-4" />
+                              Remove
                             </Button>
-                          </Link>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-h-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeleteTarget(row)}
-                            disabled={isDeleting}
-                          >
-                            <Trash2 className="mr-1.5 h-4 w-4" />
-                            Remove
-                          </Button>
+                          ) : null}
                         </div>
                       </TableCell>
                     </TableRow>

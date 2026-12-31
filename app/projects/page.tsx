@@ -13,8 +13,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ACTIVE_PROJECT_ID } from "@/lib/data/active-project"
 import { ProjectsPageSkeleton } from "@/components/projects-loading-skeletons"
+import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap } from "@/lib/rbac"
 
 export default function ProjectsPage() {
+  const { role, permissionMap } = useRole()
+  const canCreateProject = hasAnyPermissionFromMap(role, ["projects.create", "manage_projects"], permissionMap)
+  const canEditProject = hasAnyPermissionFromMap(role, ["projects.edit", "manage_projects"], permissionMap)
   const { data: storedProjects, loading: projectsLoading, error: projectsError, refetch: refetchProjects } = useProjects()
   const { data: users = [] } = useUsers()
   const { data: realSurveys = [], total: surveyTotal = 0 } = useSurveysPaginated({ pageSize: 1 })
@@ -134,12 +139,14 @@ export default function ProjectsPage() {
           <h1 className="text-4xl font-bold text-foreground">All Projects</h1>
           <p className="mt-2 text-muted-foreground">Complete overview of all solar installation projects</p>
         </div>
-        <Link href="/projects/new">
-          <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
-            <Plus className="mr-2 h-4 w-4" />
-            Create Project
-          </Button>
-        </Link>
+        {canCreateProject ? (
+          <Link href="/projects/new">
+            <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
+              <Plus className="mr-2 h-4 w-4" />
+              Create Project
+            </Button>
+          </Link>
+        ) : null}
       </div>
 
       <div className="mb-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -272,22 +279,26 @@ export default function ProjectsPage() {
                     >
                       {status}
                     </span>
-                    <Link href={`/projects/${project.id}/edit`}>
-                      <Button type="button" variant="outline" size="sm" className="rounded-lg">
-                        <Pencil className="mr-2 h-4 w-4" />
-                        Edit
-                      </Button>
-                    </Link>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="rounded-lg"
-                      onClick={() => openAssignDialog(project.id)}
-                    >
-                      <UserCog className="mr-2 h-4 w-4" />
-                      Assign
-                    </Button>
+                    {canEditProject ? (
+                      <>
+                        <Link href={`/projects/${project.id}/edit`}>
+                          <Button type="button" variant="outline" size="sm" className="rounded-lg">
+                            <Pencil className="mr-2 h-4 w-4" />
+                            Edit
+                          </Button>
+                        </Link>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-lg"
+                          onClick={() => openAssignDialog(project.id)}
+                        >
+                          <UserCog className="mr-2 h-4 w-4" />
+                          Assign
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 </div>
               </CardHeader>

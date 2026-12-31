@@ -69,6 +69,43 @@ export type CrudAction = "create" | "view" | "edit" | "delete"
 export type ModulePermission = `${ModuleKey}.${CrudAction}`
 export type Permission = LegacyPermission | ModulePermission
 
+/**
+ * Legacy permissions that duplicate a Module CRUD cell.
+ * Hidden from the Settings -> Roles UI and mirrored automatically from the Module CRUD checkboxes on save,
+ * so there is only ONE checkbox per action (no conflicting duplicates).
+ */
+export const LEGACY_CRUD_MIRROR: ReadonlyArray<{
+  modulePerm: ModulePermission
+  legacyPerm: LegacyPermission
+}> = [
+  { modulePerm: 'surveys.create', legacyPerm: 'create_surveys' },
+  { modulePerm: 'surveys.view', legacyPerm: 'read_surveys' },
+  { modulePerm: 'installations.create', legacyPerm: 'create_installations' },
+  { modulePerm: 'installations.edit', legacyPerm: 'update_installations' },
+]
+
+export const HIDDEN_LEGACY_CRUD_PERMISSIONS: readonly LegacyPermission[] =
+  LEGACY_CRUD_MIRROR.map((pair) => pair.legacyPerm)
+
+/** Authoritative sync: Module CRUD decides the paired legacy key (used on save & when toggling in UI). */
+export function syncLegacyFromModulePermissions(perms: Permission[]): Permission[] {
+  const set = new Set<Permission>(perms)
+  for (const { modulePerm, legacyPerm } of LEGACY_CRUD_MIRROR) {
+    if (set.has(modulePerm)) set.add(legacyPerm)
+    else set.delete(legacyPerm)
+  }
+  return Array.from(set)
+}
+
+/** Read normalization for the Roles editor UI: if an older DB row still has a legacy key on, reflect it in Module CRUD so nothing stays silently active. */
+export function normalizeModulePermissionsFromLegacy(perms: Permission[]): Permission[] {
+  const set = new Set<Permission>(perms)
+  for (const { modulePerm, legacyPerm } of LEGACY_CRUD_MIRROR) {
+    if (set.has(legacyPerm)) set.add(modulePerm)
+  }
+  return Array.from(set)
+}
+
 export const MODULES: ReadonlyArray<{ key: ModuleKey; label: string }> = [
   { key: "dashboard", label: "Dashboard" },
   { key: "users", label: "Users" },
@@ -149,13 +186,17 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "installations.create",
     "installations.view",
     "installations.edit",
+    "warehouse.create",
     "warehouse.view",
+    "warehouse.edit",
     "inspections.view",
     "inspections.edit",
     'manage_projects',
     'assign_staff',
     'create_surveys',
     'read_surveys',
+    'create_installations',
+    'update_installations',
     'approve_surveys',
     'approve_installations',
   ],
@@ -167,6 +208,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "warehouse.view",
     "warehouse.edit",
     "installations.view",
+    "installations.edit",
     "surveys.view",
     'read_surveys',
     'update_installations',
@@ -201,6 +243,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "installations.edit",
     'read_surveys',
     'create_installations',
+    'update_installations',
     'assign_staff',
   ],
   installer: [
@@ -210,7 +253,6 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "installations.create",
     "installations.view",
     "installations.edit",
-    "warehouse.view",
     "surveys.view",
     'create_installations',
     'read_surveys',
@@ -218,15 +260,16 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
   // Compatibility defaults for legacy roles.
   surveyor: ['surveys.create', 'surveys.view', 'create_surveys', 'read_surveys'],
-  government: ['inspections.view', 'inspections.edit', 'read_surveys', 'perform_inspections', 'approve_installations'],
-  state_store_officer: ['warehouse.view', 'warehouse.edit', 'read_surveys', 'approve_installations'],
-  district_store_incharge: ['warehouse.view', 'warehouse.edit', 'read_surveys', 'update_installations', 'approve_installations'],
+  government: ['surveys.view', 'inspections.view', 'inspections.edit', 'read_surveys', 'perform_inspections', 'approve_installations'],
+  state_store_officer: ['surveys.view', 'warehouse.view', 'warehouse.edit', 'read_surveys', 'approve_installations'],
+  district_store_incharge: ['surveys.view', 'installations.edit', 'warehouse.view', 'warehouse.edit', 'read_surveys', 'update_installations', 'approve_installations'],
   village_supervisor: [
     "dashboard.view",
     "profile.view",
     "help.view",
     "surveys.view",
     "installations.view",
+    "installations.edit",
     "warehouse.view",
     "warehouse.edit",
     "users.view",

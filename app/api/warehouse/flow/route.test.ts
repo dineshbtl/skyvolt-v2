@@ -140,6 +140,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(() => mock.client),
 }))
 vi.mock("@/lib/server/authz", () => ({
+  assertAnyPermission: vi.fn(async () => ({ userId: "USR-001", role: "manager" })),
   assertModuleAction: vi.fn(async () => ({ userId: "USR-001", role: "manager" })),
   assertRoleAllowed: vi.fn(async () => ({ userId: "USR-001", role: "manager" })),
 }))

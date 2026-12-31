@@ -55,8 +55,9 @@ export default function SurveysPage() {
   } = useSurveysPaginated({ pageSize: 20 })
   const { data: users = [] } = useUsers({ defer: true })
   const { role, permissionMap } = useRole()
-  const canCreate = hasAnyPermissionFromMap(role, ["surveys.create", "create_surveys"], permissionMap)
-  const canEdit = hasPermissionFromMap(role, modulePermission("surveys", "edit"), permissionMap)
+  const canCreateSurvey = hasAnyPermissionFromMap(role, ["surveys.create", "create_surveys"], permissionMap)
+  const canEditSurvey = hasPermissionFromMap(role, modulePermission("surveys", "edit"), permissionMap)
+  const canImportLocations = canCreateSurvey && hasPermissionFromMap(role, "manage_projects", permissionMap)
   const canDelete = hasPermissionFromMap(role, modulePermission("surveys", "delete"), permissionMap)
   const [searchQuery, setSearchQuery] = useState("")
   const [view, setView] = useState<"table" | "cards">("table")
@@ -190,7 +191,7 @@ export default function SurveysPage() {
           <p className="mt-1 text-muted-foreground">Manage and review site feasibility surveys</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {(role === "admin" || role === "manager") ? (
+          {canImportLocations ? (
             <Link href="/locations/import">
               <Button variant="outline" className="rounded-xl">
                 <Upload className="mr-2 h-4 w-4" />
@@ -198,7 +199,7 @@ export default function SurveysPage() {
               </Button>
             </Link>
           ) : null}
-          {canCreate ? (
+          {canCreateSurvey ? (
             <Link href="/surveys/new">
               <Button className="bg-gradient-primary-button text-white hover:opacity-90 rounded-xl">
                 <Plus className="mr-2 h-4 w-4" />
@@ -450,7 +451,7 @@ export default function SurveysPage() {
                         </span>
                       </TableCell>
                       <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.12)]">
-                        {canEdit ? (
+                        {canEditSurvey ? (
                           <Link href={`/surveys/${s.id}/edit`} className="inline-flex min-h-9 items-center text-sm underline underline-offset-4">
                             <Pencil className="mr-1 h-4 w-4" />
                             Edit

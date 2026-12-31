@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { assertRoleAllowed } from "@/lib/server/authz"
+import { assertAnyPermission } from "@/lib/server/authz"
 import { httpStatusFromError, messageFromError } from "@/lib/server/material-custody-db"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,7 +21,7 @@ const AssignSectionSchema = z.object({
  */
 export async function POST(request: Request) {
   try {
-    await assertRoleAllowed(request, ["admin", "manager"])
+    await assertAnyPermission(request, ["manage_projects"])
     const body = AssignSectionSchema.parse(await request.json())
     const supabase = createSupabaseServerClient({ useServiceRole: true })
 

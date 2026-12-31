@@ -8,6 +8,7 @@ import Link from "next/link"
 import { buildAuthHeaders } from "@/lib/data/auth-headers"
 
 import { useRole } from "@/contexts/role-context"
+import { hasAnyPermissionFromMap, hasPermissionFromMap } from "@/lib/rbac"
 
 type InstallerStockItem = {
   materialName: string
@@ -161,15 +162,24 @@ const NAV_CARDS = [
 ]
 
 export default function WarehousePage() {
-  const { role } = useRole()
+  const { role, permissionMap } = useRole()
   const isInstaller = role === "installer"
   const isCoordinator = role === "village_supervisor"
   const isSectionSupervisor = role === "supervisor"
-  const visibleCards = isCoordinator
+  const canCreateWarehouse = hasPermissionFromMap(role, "warehouse.create", permissionMap)
+  const canEditWarehouse = hasPermissionFromMap(role, "warehouse.edit", permissionMap)
+  const canAssignStaff = hasPermissionFromMap(role, "assign_staff", permissionMap)
+  const rawCards = isCoordinator
     ? COORDINATOR_CARDS
     : isSectionSupervisor
       ? SUPERVISOR_CARDS
       : NAV_CARDS
+  const visibleCards = rawCards.filter((card) => {
+    if (card.href === "/warehouse/dispatch/excel" && !canCreateWarehouse) return false
+    if (card.href === "/warehouse/dispatch/new" && !canCreateWarehouse && !canEditWarehouse) return false
+    if (card.href === "/assignments/locations" && !canAssignStaff) return false
+    return true
+  })
   const [installerStock, setInstallerStock] = useState<InstallerStockItem[]>([])
   const [installerLoading, setInstallerLoading] = useState(false)
 

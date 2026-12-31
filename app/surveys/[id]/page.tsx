@@ -14,6 +14,7 @@ import * as surveysData from "@/lib/data/surveys"
 import * as installationsData from "@/lib/data/installations"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useRole } from "@/contexts/role-context"
+import { hasPermissionFromMap, modulePermission } from "@/lib/rbac"
 import { WorkflowSummarySection } from "@/components/workflow-summary-section"
 import { useSurvey, useUsers, useInstallationBySurveyId, useInspectionByInstallationId } from "@/lib/data/hooks"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -300,7 +301,8 @@ export default function SurveyDetailPage() {
   const router = useRouter()
   const params = useParams<{ id: string }>()
   const id = params?.id ?? null
-  const { canApproveSurveys, role, resolvePermissionsForRole } = useRole()
+  const { canApproveSurveys, role, permissionMap, resolvePermissionsForRole } = useRole()
+  const canEditSurvey = hasPermissionFromMap(role, modulePermission("surveys", "edit"), permissionMap)
   const [remarks, setRemarks] = useState("")
   const [installerId, setInstallerId] = useState<string>("__none__")
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([])
@@ -312,7 +314,6 @@ export default function SurveyDetailPage() {
   const { data: linkedInstallation, refetch: refetchLinkedInstallation } = useInstallationBySurveyId(id)
   const { data: linkedInspection } = useInspectionByInstallationId(linkedInstallation?.id ?? null)
   const rolePermissions = resolvePermissionsForRole(role)
-  const canEditSurvey = rolePermissions.includes("surveys.edit")
   const canManageInstallationFlow =
     canApproveSurveys ||
     rolePermissions.includes("create_installations") ||

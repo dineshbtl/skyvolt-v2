@@ -23,10 +23,13 @@ import {
 } from "@/components/ui/select"
 import {
   fetchProjectSettings,
+  updateProjectCoordinatorMode,
   updateProjectInstallationWorkflowMode,
 } from "@/lib/data/project-settings"
 import {
+  COORDINATOR_ASSIGNMENT_MODE_LABELS,
   INSTALLATION_WORKFLOW_MODE_LABELS,
+  type CoordinatorAssignmentMode,
   type InstallationWorkflowMode,
 } from "@/lib/installation-workflow"
 import { toast } from "@/hooks/use-toast"
@@ -58,8 +61,10 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>("default")
   const [workflowMode, setWorkflowMode] = useState<InstallationWorkflowMode>("pre_assigned")
+  const [coordinatorMode, setCoordinatorMode] = useState<CoordinatorAssignmentMode>("single")
   const [workflowLoading, setWorkflowLoading] = useState(false)
   const [workflowSaving, setWorkflowSaving] = useState(false)
+  const [coordinatorSaving, setCoordinatorSaving] = useState(false)
 
   useEffect(() => {
     setNotificationPermission(getNotificationPermissionState())
@@ -93,7 +98,10 @@ export default function SettingsPage() {
       setWorkflowLoading(true)
       try {
         const data = await fetchProjectSettings()
-        if (!cancelled) setWorkflowMode(data.installationWorkflowMode)
+        if (!cancelled) {
+          setWorkflowMode(data.installationWorkflowMode)
+          setCoordinatorMode(data.coordinatorAssignmentMode ?? "single")
+        }
       } catch (err) {
         console.error("Error loading workflow settings:", err)
       } finally {
@@ -123,6 +131,26 @@ export default function SettingsPage() {
       })
     } finally {
       setWorkflowSaving(false)
+    }
+  }, [])
+
+  const handleCoordinatorModeChange = useCallback(async (value: CoordinatorAssignmentMode) => {
+    setCoordinatorSaving(true)
+    try {
+      const data = await updateProjectCoordinatorMode(value)
+      setCoordinatorMode(data.coordinatorAssignmentMode)
+      toast({
+        title: "Coordinator mode updated",
+        description: `Sections now use: ${COORDINATOR_ASSIGNMENT_MODE_LABELS[data.coordinatorAssignmentMode]}.`,
+      })
+    } catch (err) {
+      toast({
+        title: "Could not save coordinator mode",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setCoordinatorSaving(false)
     }
   }, [])
 
@@ -208,6 +236,37 @@ export default function SettingsPage() {
                     </SelectContent>
                   </Select>
                   {workflowSaving ? (
+                    <p className="text-xs text-muted-foreground inline-flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Saving…
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="mt-4 space-y-3 rounded-lg bg-muted/30 p-4">
+                  <div>
+                    <Label htmlFor="coordinator-assignment-mode">Coordinator mode per section</Label>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      <strong>Single coordinator</strong> gives each section one coordinator with 1-click assignment &amp;
+                      reassignment (new Excel imports inherit that coordinator automatically).{" "}
+                      <strong>Multiple coordinators</strong> enables village blocks and per-location splitting.
+                      Existing site assignments stay untouched until a supervisor reassigns.
+                    </p>
+                  </div>
+                  <Select
+                    value={coordinatorMode}
+                    onValueChange={(value) => void handleCoordinatorModeChange(value as CoordinatorAssignmentMode)}
+                    disabled={workflowLoading || coordinatorSaving}
+                  >
+                    <SelectTrigger id="coordinator-assignment-mode" className="max-w-md bg-background">
+                      <SelectValue placeholder="Select coordinator mode" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="single">{COORDINATOR_ASSIGNMENT_MODE_LABELS.single}</SelectItem>
+                      <SelectItem value="multiple">{COORDINATOR_ASSIGNMENT_MODE_LABELS.multiple}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {coordinatorSaving ? (
                     <p className="text-xs text-muted-foreground inline-flex items-center gap-2">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       Saving…

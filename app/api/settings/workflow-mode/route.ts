@@ -1,17 +1,23 @@
 import { NextResponse } from "next/server"
 import { tryResolveAuthenticatedActor } from "@/lib/server/authz"
-import { getInstallationWorkflowMode } from "@/lib/server/project-settings"
+import {
+  getCoordinatorAssignmentMode,
+  getInstallationWorkflowMode,
+} from "@/lib/server/project-settings"
 
-/** Authenticated read of installer workflow mode (all roles). */
+/** Authenticated read of workflow settings (all roles). */
 export async function GET(request: Request) {
   try {
     const actor = await tryResolveAuthenticatedActor(request)
     if (!actor) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
-    const installationWorkflowMode = await getInstallationWorkflowMode()
+    const [installationWorkflowMode, coordinatorAssignmentMode] = await Promise.all([
+      getInstallationWorkflowMode(),
+      getCoordinatorAssignmentMode(),
+    ])
     return NextResponse.json(
-      { installationWorkflowMode },
+      { installationWorkflowMode, coordinatorAssignmentMode },
       { headers: { "Cache-Control": "private, no-store" } },
     )
   } catch (error) {
